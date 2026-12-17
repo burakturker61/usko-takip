@@ -1,18 +1,20 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.14
+// @version      4.15
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
 // @grant        none
 // @run-at       document-idle
+// @noframes
 // @updateURL    https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js
 // @downloadURL  https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js
 // ==/UserScript==
 
 (function () {
   'use strict';
+  if (window.top !== window.self) return;   // 4.15: "Son veri" için açılan gizli çerçevede çalışma
   if (window.__uskTakip) { window.__uskTakip.show(); return; }
 
   // ================= AYARLAR =================
@@ -55,7 +57,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.14';
+  const SURUM = '4.15';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -153,10 +155,14 @@
 
   // --- Sitenin kanal başına "Son veri" saati (4.12) ---
   // Sitenin ana sayfasındaki sunucu düğmelerinde "Son veri: 8 saat önce (2026-12-16 22:41:57.200)" yazar.
-  // Önce açık sayfadan okunur (sorgu yok). Sayfa kendini yenilemediği için 5 dk'da bir ana sayfa (tek GET) çekilip
-  // aynı bilgi oradan güncellenir; tek sekmede yapılır, diğer sekmeler localStorage'dan okur.
-  // Ana sayfa bu bilgiyi içermiyorsa (site sonradan yazıyorsa) sorgu bırakılır, sadece açık sayfadan okunur.
+  // 4.15: Site bu saatleri sayfa açılınca JavaScript ile bir kez yazar, sonra güncellemez; ham HTML'de de yoktur
+  // ("Sunucu veri durumu alınamadı" yer tutucusu gelir). Bu yüzden 5 dk'da bir ana sayfa gizli bir çerçevede açılır,
+  // sitenin kendi kodu saatleri yazınca okunur ve çerçeve kapatılır (tek sekmede; diğer sekmeler localStorage'dan okur).
+  // Açık sayfadaki saatler sadece sayfa yeni açılmışken güvenilir sayılır. Son 12 dk'da taze okuma yoksa saatler
+  // "doğrulanamadı" (gri) gösterilir ve kanal eski sayılmaz (Telegram mesajları yanlışlıkla bekletilmez).
   const SV_YENILE_MS = 5 * 60000;
+  const SV_GUVEN_MS = 12 * 60000;                   // son taze okumadan bu kadar sonra saatlere güvenilmez
+  const SV_SAYFA_TAZE_MS = 3 * 60000;               // açık sayfa bu kadar süre "yeni açılmış" sayılır
   const SV_SARI_DK = 15, SV_KIRMIZI_DK = 30;      // site normalde 0–4 dk'da bir günceller
   let SONVERI = ls.get(K_SONVERI, {});              // { ATLAS3: ms, ..., _t: okunma zamanı }
   function sonVeriAyikla(root) {
@@ -171,24 +177,28 @@
     });
     return out;
   }
-  function sonVeriAl(yeni) {
+  // taze: okunan saatler şu an sitede yazanlar mı (gizli çerçeve / yeni açılmış sayfa) — yoksa donmuş eski sayfa mı
+  function sonVeriAl(yeni, taze) {
     if (!Object.keys(yeni).length) return false;
     let degisti = false;
     for (const k in yeni) if (!SONVERI[k] || yeni[k] > SONVERI[k]) { SONVERI[k] = yeni[k]; degisti = true; }
-    SONVERI._t = Date.now(); ls.set(K_SONVERI, SONVERI);
+    SONVERI._t = Date.now(); if (taze) SONVERI._ok = Date.now();
+    ls.set(K_SONVERI, SONVERI);
     return degisti;
   }
+  const sayfaTaze = () => performance.now() < SV_SAYFA_TAZE_MS;
+  const svGuncel = () => !!SONVERI._ok && Date.now() - SONVERI._ok < SV_GUVEN_MS;
   const svDk = k => (SONVERI[k] ? Math.max(0, Math.floor((Date.now() - SONVERI[k]) / 60000)) : null);
   const svSure = dk => (dk == null ? '?' : dk < 60 ? dk + ' dk' : Math.floor(dk / 60) + ' sa ' + (dk % 60) + ' dk');
-  const svRenk = dk => (dk == null ? '#6b7280' : dk >= SV_KIRMIZI_DK ? '#f87171' : dk >= SV_SARI_DK ? '#fbbf24' : '#4ade80');
-  const svEski = k => { const dk = svDk(k); return dk != null && dk >= SV_KIRMIZI_DK; };
+  const svRenk = dk => (dk == null || !svGuncel() ? '#6b7280' : dk >= SV_KIRMIZI_DK ? '#f87171' : dk >= SV_SARI_DK ? '#fbbf24' : '#4ade80');
+  const svEski = k => { const dk = svDk(k); return svGuncel() && dk != null && dk >= SV_KIRMIZI_DK; };
   const svSaat = k => { if (!SONVERI[k]) return '?'; const d = new Date(SONVERI[k]); const bugun = d.toDateString() === new Date().toDateString();
     return (bugun ? '' : d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }) + ' ') + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); };
   // Bir fırsatın dayandığı kanallar (4.13): veri eskiyse Telegram mesajı bekletilir
   const svDetayKanal = (d, tur) => [...new Set([d.sch, tur === 'server' ? d.ref && d.ref.ch : tur === 'firsat' ? d.bch : null].filter(Boolean))];
   const svDetayEski = (d, tur) => svDetayKanal(d, tur).filter(svEski);
   // Telegram için kanal son veri satırı
-  const svTgSatir = k => kisa(k) + ' ' + svSaat(k) + ' — ' + (SONVERI[k] ? svSure(svDk(k)) + ' önce ' + (svEski(k) ? '⚠️' : svDk(k) >= SV_SARI_DK ? '🟡' : '✅') : 'bilinmiyor');
+  const svTgSatir = k => kisa(k) + ' ' + svSaat(k) + ' — ' + (SONVERI[k] ? svSure(svDk(k)) + ' önce ' + (!svGuncel() ? '❔' : svEski(k) ? '⚠️' : svDk(k) >= SV_SARI_DK ? '🟡' : '✅') : 'bilinmiyor');
   const svUyariMetin = k => 'Site ' + uzun(k) + ' verisini ' + svSure(svDk(k)) + '\'dır güncellemiyor (son veri ' + svSaat(k) + '). Bu kanalın fiyatları eski olabilir.';
 
   // --- En iyi al-sat eşleşmesi (seçili kanallar içinde) ---
@@ -989,37 +999,57 @@
     const el = $('uskSonVeri'); if (!el) return;
     const ks = Object.keys(KANALLAR);
     if (!ks.some(k => SONVERI[k])) { el.innerHTML = '<span title="Sitenin ana sayfasındaki sunucu düğmelerinden okunur">Site son veri: okunamadı</span>'; return; }
+    const g = svGuncel();
     el.innerHTML = '<span title="Sitenin her kanal için oyundan en son veri aldığı saat (site normalde 0–4 dk\'da bir günceller). ' +
-      'Kırmızı: ' + SV_KIRMIZI_DK + ' dk\'dan eski, o kanalın fiyatları güncel değil.">Site son veri:</span> ' + ks.map(k => {
+      'Kırmızı: ' + SV_KIRMIZI_DK + ' dk\'dan eski, o kanalın fiyatları güncel değil. Saatler 5 dk\'da bir siteden yeniden okunur.">Site son veri:</span> ' + ks.map(k => {
         const dk = svDk(k);
-        return '<span style="margin-right:10px;color:' + svRenk(dk) + (dk != null && dk >= SV_KIRMIZI_DK ? ';font-weight:700' : '') + '" title="' + uzun(k) + ' son veri ' + svSaat(k) + '">' +
-          kisa(k) + ' ' + svSaat(k) + ' <span style="opacity:.8">(' + svSure(dk) + ')</span>' + (dk != null && dk >= SV_KIRMIZI_DK ? ' ⚠' : '') + '</span>';
-      }).join('');
+        return '<span style="margin-right:10px;color:' + svRenk(dk) + (svEski(k) ? ';font-weight:700' : '') + '" title="' + uzun(k) + ' son veri ' + svSaat(k) + '">' +
+          kisa(k) + ' ' + svSaat(k) + ' <span style="opacity:.8">(' + svSure(dk) + ')</span>' + (svEski(k) ? ' ⚠' : '') + '</span>';
+      }).join('') + (g ? '' : '<span style="color:#9ca3af" title="Sitenin güncel saatleri son ' + (SV_GUVEN_MS / 60000) + ' dk\'da okunamadı; gösterilen saatler eski bir okumadan. Kanallar bu yüzden eski sayılmıyor.">❔ doğrulanamadı' +
+        (SONVERI._ok ? ' (son okuma ' + svSure(Math.floor((Date.now() - SONVERI._ok) / 60000)) + ' önce)' : '') + '</span>');
   }
-  let svSorguVar = true;
+  // Ana sayfayı gizli çerçevede açıp sitenin yazdığı saatleri okur (en fazla 40 sn bekler). Okuyamazsa {} döner.
+  function svCerceveOku() {
+    return new Promise(res => {
+      const f = document.createElement('iframe');
+      f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      f.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:900px;border:0;opacity:0;pointer-events:none';
+      let bitti = false, iv = 0;
+      const t0 = Date.now();
+      const son = y => { if (bitti) return; bitti = true; clearInterval(iv); try { f.src = 'about:blank'; } catch (e) {} f.remove(); res(y); };
+      iv = setInterval(() => {
+        try { const d = f.contentDocument; if (d && d.readyState !== 'loading') { const y = sonVeriAyikla(d); if (Object.keys(y).length) return son(y); } }
+        catch (e) { return son({}); }
+        if (Date.now() - t0 > 40000) son({});
+      }, 1000);
+      f.src = BASE + '/';
+      document.body.appendChild(f);
+    });
+  }
+  let svSorguVar = true;     // bu sekme okuma yapan sekme mi (Web Locks)
   async function svYenile() {
-    sonVeriAl(sonVeriAyikla(document));                                     // açık sayfa (sorgu yok)
-    if (svSorguVar && (!SONVERI._t || Date.now() - (SONVERI._f || 0) >= SV_YENILE_MS - 5000)) {
-      try {
+    sonVeriAl(sonVeriAyikla(document), sayfaTaze());                        // açık sayfa (sorgu yok)
+    if (svSorguVar && Date.now() - (SONVERI._f || 0) >= SV_YENILE_MS - 5000) {
+      SONVERI._f = Date.now(); ls.set(K_SONVERI, SONVERI);
+      if (!(sayfaTaze() && svGuncel())) {                                    // sayfa yeni açıldıysa ve okunduysa gerek yok
         const bekle = 2500 - (Date.now() - sonSorgu); if (bekle > 0) await sleep(bekle);
-        SONVERI._f = Date.now();
-        const r = await fetch(BASE + '/', { credentials: 'same-origin' });
-        if (r.ok) {
-          const y = sonVeriAyikla(new DOMParser().parseFromString(await r.text(), 'text/html'));
-          if (!Object.keys(y).length) svSorguVar = false;                     // ana sayfada yok: bir daha çekme
-          else sonVeriAl(y);
-        }
-      } catch (e) {}
-      ls.set(K_SONVERI, SONVERI);
+        try { sonVeriAl(await svCerceveOku(), true); } catch (e) {}
+      }
     }
     render(); pzRender();
   }
-  // Ana sayfa çekme tek sekmede; her sekme ekranını 30 sn'de bir tazeler
+  // Çerçeve okuma tek sekmede; her sekme ekranını 30 sn'de bir tazeler
   if (navigator.locks) navigator.locks.request('uskSonVeriKilit', { ifAvailable: true }, async lock => {
     if (!lock) { svSorguVar = false; return; }
     for (;;) { await svYenile(); await sleep(30000); }
   });
-  setInterval(() => { if (!svSorguVar) { sonVeriAl(sonVeriAyikla(document)); svRender(); } }, 30000);
+  setInterval(() => {
+    if (svSorguVar) return;
+    const l = ls.get(K_SONVERI, {});                                        // okuma yapan sekmenin sonuçları
+    for (const k in KANALLAR) if (l[k] && (!SONVERI[k] || l[k] > SONVERI[k])) SONVERI[k] = l[k];
+    if (l._ok && (!SONVERI._ok || l._ok > SONVERI._ok)) SONVERI._ok = l._ok;
+    sonVeriAl(sonVeriAyikla(document), sayfaTaze()); svRender();
+  }, 30000);
 
   // ---------------- Pazarım: kendi karakterinin Sell / Buy pazarı ----------------
   // Sitedeki "Kullanıcının pazarı" filtresinin aynısı (exactUser). Önce Sell pazara bakılır; orada ilan varsa
@@ -1282,7 +1312,7 @@
   // ad: yazılan kullanıcı adı, r: { t, mt, items }, kendi: Pazarım'da kayıtlı karakter mi
   function tgkPazarMesaj(ad, r, kendi) {
     let o = '💰 ' + ad + ' — PAZAR (' + saatKisa(r.t) + ')';
-    sonVeriAl(sonVeriAyikla(document));
+    sonVeriAl(sonVeriAyikla(document), sayfaTaze());
     const chs0 = r.mt == null ? [] : [...new Set(r.items.map(i => i.ch))];
     // En üstte: pazarın olduğu serverin sitedeki son veri saati (4.13); pazar yoksa tüm Atlas kanalları
     if (chs0.length) o = chs0.map(k => '🕒 Site ' + uzun(k) + ' son veri: ' + svTgSatir(k).replace(/^\S+ /, '')).join('\n') +
@@ -1437,14 +1467,15 @@
   }
 
   function tgkSaat() {
-    sonVeriAl(sonVeriAyikla(document));
+    sonVeriAl(sonVeriAyikla(document), sayfaTaze());
     const ks = Object.keys(KANALLAR);
     if (!ks.some(k => SONVERI[k])) return '🕒 Sitenin son veri saatleri okunamadı (sayfada bulunamadı).';
     const eski = ks.filter(svEski);
     return '🕒 Site son veri (Atlas)\n' + ks.map(svTgSatir).join('\n') +
-      '\n\n' + (eski.length ? '⚠️ ' + eski.map(uzun).join(', ') + ' güncel değil: ' + (eski.length > 1 ? 'bu kanallardaki' : 'bu kanaldaki') + ' fiyatlar ve pazarlar eski. Buradaki fırsatlar Telegram\'a gönderilmiyor, veri güncellenince fırsat hâlâ açıksa gönderilir.'
+      '\n\n' + (!svGuncel() ? '❔ Sitenin güncel saatleri son ' + (SV_GUVEN_MS / 60000) + ' dk\'da okunamadı; yukarıdaki saatler eski bir okumadan.'
+        : eski.length ? '⚠️ ' + eski.map(uzun).join(', ') + ' güncel değil: ' + (eski.length > 1 ? 'bu kanallardaki' : 'bu kanaldaki') + ' fiyatlar ve pazarlar eski. Buradaki fırsatlar Telegram\'a gönderilmiyor, veri güncellenince fırsat hâlâ açıksa gönderilir.'
         : '✅ Tüm kanallar güncel (site normalde 0–4 dk\'da bir günceller).') +
-      (SONVERI._t ? '\nProgramın son okuması: ' + saat(SONVERI._t) : '');
+      (SONVERI._ok ? '\nProgramın son okuması: ' + saat(SONVERI._ok) : '');
   }
   const tgkYardim = () => '🤖 Pazar sorgusu\n' +
     'Kullanıcı adını ya da bir parçasını yaz (ör. caraxes ya da /caraxes, en az 3 harf).\n' +

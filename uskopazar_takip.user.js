@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.23
+// @version      4.24
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.23';
+  const SURUM = '4.24';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -1594,6 +1594,29 @@
     }
   }
 
+  // 4.24: eklenen kişinin pazarındaki itemler (son kontrolden; ek sorgu yok). Durum yazısına tıklayınca gizlenir/açılır.
+  function pzEkItemler(e) {
+    const s = e.son;
+    if (e.gizle || e.hata || !s || s.mt == null || !s.items.length) return '';
+    const sell = s.mt === 0, kk = k => (k ? ' <span style="color:#60a5fa;font-size:11px">' + kisa(k) + '</span>' : '');
+    const chs = [...new Set(s.items.map(x => x.ch))], locs = [...new Set(s.items.map(x => x.loc))];
+    let h = '<tr><td colspan="5" style="padding:2px 0 3px 18px"><table style="width:100%;border-collapse:collapse;color:#e5e7eb;font:inherit;background:#150f06">' +
+      '<tr style="color:#9ca3af;text-align:left"><th style="padding:2px 6px;font-weight:400">' + chs.map(uzun).join(', ') + ' @ ' + esc(locs.join(' / ')) + '</th>' +
+      '<th style="text-align:right;font-weight:400">' + (sell ? 'Satış fiyatı' : 'Alış fiyatı') + '</th><th style="text-align:right;font-weight:400">' + (sell ? 'Vergi sonrası' : '') + '</th>' +
+      '<th style="padding-left:12px;font-weight:400">Piyasa (takip listesinden)</th></tr>';
+    s.items.forEach(x => {
+      const p = pzPiyasa(x, sell);
+      const pi = !p ? '<span style="color:#6b7280">' + (state[x.id] ? (sell ? 'sell ilanı yok' : 'buy ilanı yok') : 'takip listesinde değil') + '</span>'
+        : !p.geride ? '<span style="color:#4ade80">✓ ' + (sell ? 'en ucuz' : 'en yüksek alıcı') + '</span>'
+        : '<span style="color:#f87171">' + (sell ? 'en ucuz ' : 'en yüksek ') + fmt(p.fiyat) + kk(p.ch) + ' — ' + fmt(p.fark) + (sell ? ' daha ucuz' : ' daha yüksek') + '</span>';
+      h += '<tr style="border-top:1px solid #3b2a10"><td style="padding:2px 6px">' + esc(x.ad) + kk(x.ch) + '</td>' +
+        '<td style="text-align:right;font-weight:700">' + fmt(x.price) + '</td>' +
+        '<td style="text-align:right;color:#9ca3af">' + (sell ? fmt(net(x.price)) : '') + '</td>' +
+        '<td style="padding-left:12px">' + pi + '</td></tr>';
+    });
+    return h + '</table></td></tr>';
+  }
+
   function pzEkRender() {
     const t = $('uskPzEkTablo'); if (!t) return;
     const L = PZ.ekler || [];
@@ -1604,14 +1627,17 @@
         : pzEkCalisan.has(adNorm(e.ad)) ? '<span style="color:#9ca3af">kontrol ediliyor...</span>'
         : !s ? '<span style="color:#6b7280">henüz kontrol edilmedi</span>'
         : s.mt == null ? '⚪ pazar kapalı'
-        : (s.mt === 0 ? '🟢 Sell' : '🔵 Buy') + ' açık · ' + s.items.length + ' item · ' + fmt(s.items.reduce((a, x) => a + x.price, 0));
+        : '<span data-pzek-ac="' + i + '" title="İtemleri ' + (e.gizle ? 'göster' : 'gizle') + '" style="cursor:pointer;white-space:nowrap">' + (e.gizle ? '▸ ' : '▾ ') +
+          (s.mt === 0 ? '🟢 Sell' : '🔵 Buy') + ' açık · <u>' + s.items.length + ' item</u> · ' + fmt(s.items.reduce((a, x) => a + x.price, 0)) + '</span>';
       const bugun = PZ.satis.filter(x => x.kim && adNorm(x.kim) === adNorm(e.ad) && x.mt !== 1 && bugunMu(x.t));
-      return '<tr style="border-top:1px solid #3b2a10"><td style="padding:3px 0;font-weight:700;white-space:nowrap">👤 ' + esc(e.ad) + '</td>' +
-        '<td style="color:#9ca3af;white-space:nowrap;padding-left:8px">' + (e.chat ? '✈️ özelden' : '✈️ gruba') + '</td>' +
-        '<td style="padding-left:8px">' + durum + (s && !e.hata ? ' <span style="color:#6b7280">· ' + saatKisa(s.t) + '</span>' : '') + '</td>' +
-        '<td style="color:#fbbf24;white-space:nowrap;padding-left:8px">' + (bugun.length ? 'bugün ' + bugun.length + ' satış · ' + fmt(bugun.reduce((a, x) => a + x.price, 0)) : '') + '</td>' +
-        '<td style="text-align:right;white-space:nowrap">' + kb('pzek-kontrol', i, 'Kontrol', '#b45309', 'Şimdi kontrol et (1–2 sorgu)') +
-        kb('pzek-test', i, 'Test', '#0284c7', 'Bu kişiye Telegram\'dan örnek mesaj gönder') + kb('pzek-sil', i, 'Sil', '#4b5563', 'Takipten çıkar') + '</td></tr>';
+      return '<tr style="border-top:1px solid #3b2a10"><td colspan="5" style="padding:3px 0"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px">' +
+        '<b style="white-space:nowrap">👤 ' + esc(e.ad) + '</b>' +
+        '<span style="color:#9ca3af;white-space:nowrap">' + (e.chat ? '✈️ özelden' : '✈️ gruba') + '</span>' +
+        '<span>' + durum + (s && !e.hata ? ' <span style="color:#6b7280">· ' + saatKisa(s.t) + '</span>' : '') + '</span>' +
+        (bugun.length ? '<span style="color:#fbbf24;white-space:nowrap">bugün ' + bugun.length + ' satış · ' + fmt(bugun.reduce((a, x) => a + x.price, 0)) + '</span>' : '') +
+        '<span style="margin-left:auto;white-space:nowrap">' + kb('pzek-kontrol', i, 'Kontrol', '#b45309', 'Şimdi kontrol et (1–2 sorgu)') +
+        kb('pzek-test', i, 'Test', '#0284c7', 'Bu kişiye Telegram\'dan örnek mesaj gönder') + kb('pzek-sil', i, 'Sil', '#4b5563', 'Takipten çıkar') + '</span></div></td></tr>' +
+        pzEkItemler(e);
     }).join('');
     const uyari = [];
     if (L.length && !PZ.oto) uyari.push('⚠️ "5 dk\'da bir otomatik" kapalı: satışlar ancak Kontrol\'e basınca görülür, Telegram\'a otomatik yazılmaz.');
@@ -1668,6 +1694,8 @@
     const x = ev.target.closest && ev.target.closest('[data-pzekad]'); if (x) pzEkEkle(x.getAttribute('data-pzekad'));
   });
   $('uskPzEkTablo').addEventListener('click', async ev => {
+    const ac = ev.target.closest && ev.target.closest('[data-pzek-ac]');
+    if (ac) { const e = (PZ.ekler || [])[+ac.getAttribute('data-pzek-ac')]; if (e) { e.gizle = !e.gizle; pzKaydet(); pzEkRender(); } return; }
     const b = ev.target.closest && ev.target.closest('button'); if (!b) return;
     const L = PZ.ekler || [];
     const i = +(b.getAttribute('data-pzek-kontrol') || b.getAttribute('data-pzek-test') || b.getAttribute('data-pzek-sil'));

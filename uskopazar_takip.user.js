@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.18
+// @version      4.19
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.18';
+  const SURUM = '4.19';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -320,6 +320,14 @@
     '<input type="checkbox" id="uskPzBildir">Satılınca haber ver</label></div>' +
     '<div id="uskPzDurum" style="margin-top:6px;color:#9ca3af">Karakter adını yazıp "Kontrol et"e bas.</div>' +
     '<table id="uskPzTablo" style="width:100%;border-collapse:collapse;margin-top:4px;color:#e5e7eb;font:inherit"></table>' +
+    '<div style="margin-top:8px;padding-top:6px;border-top:1px dashed #5b4314">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="margin-right:4px">👥 Başka kişinin satışları</b>' +
+    '<input id="uskPzEkAd" placeholder="Karakter adı ya da parçası" style="width:160px;background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:4px 6px">' +
+    '<input id="uskPzEkChat" placeholder="Telegram Chat ID (boş: grup)" title="Boş bırakırsan bildirim Telegram ayarlarındaki sohbete (grubunuza) gider. Özelden almak için o kişi bota özelden /start yazsın, sonra Bul\'a bas" style="width:170px;background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:4px 6px">' +
+    '<button id="uskPzEkBul" style="' + btn + ';background:#374151" title="O kişi bota özelden /start yazdıktan sonra bas: Chat ID\'sini doldurur">Bul</button>' +
+    '<button id="uskPzEkEkle" style="' + btn + ';background:#b45309">Ekle</button></div>' +
+    '<div id="uskPzEkSonuc" style="margin-top:4px;color:#9ca3af"></div>' +
+    '<table id="uskPzEkTablo" style="width:100%;border-collapse:collapse;margin-top:2px;color:#e5e7eb;font:inherit"></table></div>' +
     '<div id="uskPzGecmis" style="margin-top:6px"></div></div>' +
     '<div id="uskAlarm" style="display:none;padding:6px 10px;border-top:1px solid #0f766e;border-bottom:1px solid #0f766e;background:#062421">' +
     '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="margin-right:4px">🔔 Buy alarmı</b>' +
@@ -1284,7 +1292,9 @@
   // Sorgular, son ilan sorgusundan en az 2,5 sn sonra ve ipucu sorgularıyla aynı sırada gider.
   const PZ_OTO_MS = 5 * 60000;
   const PZ_SATIS_MAX = 100;
-  let PZ = Object.assign({ ad: '', oto: false, bildir: true, son: null, satis: [] }, ls.get(K_PAZARIM, {}));
+  const PZ_EK_MAX = 3;               // 4.19: satışları takip edilen başka kişi sayısı (her biri 5 dk'da 1–2 sorgu)
+  const pzYukle = () => Object.assign({ ad: '', oto: false, bildir: true, son: null, satis: [], ekler: [] }, ls.get(K_PAZARIM, {}));
+  let PZ = pzYukle();
   let pzCalisiyor = false;
   const pzKaydet = () => ls.set(K_PAZARIM, PZ);
   const adNorm = s => String(s || '').trim().toLowerCase();
@@ -1380,8 +1390,8 @@
   }
 
   // Önceki kontrolle karşılaştır: aynı pazar hâlâ açıksa eksilen itemler satıldı (Buy'da: alındı) sayılır
-  function pzSonuc(ad, mt, items) {
-    const now = Date.now(), o = PZ.son;
+  // o: önceki kontrol { t, mt, items }. kim: başka kişinin satışıysa onun adı (4.19), kendi satışında boş.
+  function pzKarsilastir(o, mt, items, now, kim) {
     const yeniler = [];
     if (o && mt != null && o.mt === mt && o.items.length) {
       const kalan = {};
@@ -1390,10 +1400,17 @@
         const k = it.id + '|' + it.price;
         if (kalan[k]) { kalan[k]--; return; }
         const s = { t: now, mt, ad: it.ad, id: it.id, price: it.price, ch: it.ch, onceki: o.t };
+        if (kim) s.kim = kim;
         PZ.satis.push(s); yeniler.push(s);
       });
       if (PZ.satis.length > PZ_SATIS_MAX) PZ.satis = PZ.satis.slice(-PZ_SATIS_MAX);
     }
+    return yeniler;
+  }
+
+  function pzSonuc(ad, mt, items) {
+    const now = Date.now();
+    const yeniler = pzKarsilastir(PZ.son, mt, items, now);
     PZ.son = { t: now, mt, items, ad };
     pzKaydet(); pzRender();
     if (yeniler.length && PZ.bildir) pzBildir(ad, yeniler);
@@ -1472,12 +1489,13 @@
         '<button id="uskPzSil" style="' + btn + ';background:#4b5563;padding:1px 8px;margin-left:8px">Temizle</button>' +
         '<table style="width:100%;border-collapse:collapse;margin-top:3px;color:#e5e7eb;font:inherit">' + gs.map(x =>
           '<tr style="border-top:1px solid #3b2a10"><td style="padding:2px 0;white-space:nowrap;color:#9ca3af">' + tarihSaat(x.onceki) + '–' + saat(x.t).slice(0, 5) + '</td>' +
-          '<td>' + (x.mt === 1 ? '🔵 alındı' : '💰 satıldı') + '</td><td>' + esc(x.ad) + kk(x.ch) + '</td>' +
+          '<td>' + (x.kim ? '<span style="color:#fbbf24">👤 ' + esc(x.kim) + '</span> ' + (x.mt === 1 ? 'aldı' : 'sattı') : x.mt === 1 ? '🔵 alındı' : '💰 satıldı') + '</td><td>' + esc(x.ad) + kk(x.ch) + '</td>' +
           '<td style="text-align:right;font-weight:700">' + fmt(x.price) + '</td>' +
           '<td style="text-align:right;color:#9ca3af">' + (x.mt === 0 ? 'eline ' + fmt(net(x.price)) : '') + '</td></tr>').join('') + '</table>'
       : (PZ.son ? '<span style="color:#6b7280">Henüz satış görülmedi. Kontrol ettikçe pazarından eksilen itemler burada listelenir.</span>' : '');
     const sil = box.querySelector('#uskPzSil');
     if (sil) sil.onclick = () => { PZ.satis = []; pzKaydet(); pzRender(); };
+    pzEkRender();
   }
 
   $('uskPazarimBtn').onclick = () => {
@@ -1492,6 +1510,181 @@
   $('uskPzOto').onchange = () => { PZ.oto = $('uskPzOto').checked; pzKaydet(); if (PZ.oto) pzOtoKur(); };
   $('uskPzBildir').onchange = () => { PZ.bildir = $('uskPzBildir').checked; pzKaydet(); };
 
+  // ---------------- 4.19: başka kişinin pazar satışları ----------------
+  // Pazarım'daki satış takibinin aynısı, en fazla PZ_EK_MAX kişi için. "5 dk'da bir otomatik" açıkken her kişi 5 dk'da bir
+  // kontrol edilir (kişi başı 1–2 sorgu; diğer sorgularla aynı sırada, aralarında ≥2,5 sn). Pazarından bir item eksilince
+  // o kişiye Telegram'dan yazılır: Chat ID girilmişse özelden, girilmemişse Telegram ayarlarındaki sohbete (grup).
+  // Bu bilgisayarda ses / Chrome bildirimi çıkmaz; satış Pazarım geçmişinde kişinin adıyla görünür.
+  const K_TG_OZEL = 'uskTakipTgOzel';   // bota özelden en son yazan (Chat ID bulmak için)
+  const pzEkBul = ad => (PZ.ekler || []).find(e => adNorm(e.ad) === adNorm(ad));
+  const pzEkCalisan = new Set();
+
+  async function pzEkKontrol(ad) {
+    const k = adNorm(ad);
+    if (pzEkCalisan.has(k) || !pzEkBul(ad)) return;
+    pzEkCalisan.add(k);
+    pzEkBul(ad).kt = Date.now(); pzKaydet(); pzEkRender();
+    try {
+      const r = await pzCekHepsi(pzEkBul(ad) ? pzEkBul(ad).ad : ad);
+      pzEkSonuc(ad, r.mt, r.items);
+    } catch (err) {
+      const e = pzEkBul(ad); if (e) { e.hata = err.message; pzKaydet(); pzEkRender(); }
+    } finally { pzEkCalisan.delete(k); pzEkRender(); }
+  }
+
+  function pzEkSonuc(ad, mt, items) {
+    const e = pzEkBul(ad); if (!e) return;
+    const now = Date.now();
+    const yeniler = pzKarsilastir(e.son, mt, items, now, e.ad);
+    e.son = { t: now, mt, items }; e.kt = now; delete e.hata;
+    pzKaydet(); pzRender();
+    if (yeniler.length) pzEkBildir(e.ad, yeniler);
+  }
+
+  function pzEkMetin(ad, list) {
+    const sell = list[0].mt !== 1, top = list.reduce((a, s) => a + s.price, 0);
+    return '💰 PAZAR — ' + ad + '\n' + list.length + ' item ' + (sell ? 'sattın' : 'aldın') + ' (' + (sell ? 'Sell' : 'Buy') + ' pazar)\n\n' +
+      list.map(s => s.ad + ' — ' + fmt(s.price) + (sell ? ' (vergi sonrası ' + fmt(net(s.price)) + ')' : '')).join('\n') +
+      '\n\nToplam ' + fmt(top) + (sell ? ' (eline ' + fmt(net(top)) + ')' : '') +
+      '\n🕒 ' + saatKisa(list[0].onceki) + '–' + saatKisa(list[0].t) + ' arasında';
+  }
+
+  async function pzEkBildir(ad, list) {
+    const e = pzEkBul(ad); if (!e || !TG.token) return;
+    const hedef = e.chat || TG.chat; if (!hedef) return;
+    const metin = pzEkMetin(e.ad, list);
+    try { await tgkGonder(hedef, metin); }
+    catch (err) {
+      const e2 = pzEkBul(ad); if (e2) { e2.hata = 'Telegram: ' + err.message; pzKaydet(); pzEkRender(); }
+      // Özelden gidemediyse (ör. kişi bota hiç /start yazmadı) gruba yaz, kaybolmasın
+      if (e.chat && TG.chat && String(e.chat) !== String(TG.chat))
+        tgkGonder(TG.chat, metin + '\n\n(' + e.ad + ' kişisine özelden gönderilemedi: ' + err.message + ')').catch(() => {});
+    }
+  }
+
+  function pzEkRender() {
+    const t = $('uskPzEkTablo'); if (!t) return;
+    const L = PZ.ekler || [];
+    const kb = (veri, i, yazi, renk, ipucu) => '<button data-' + veri + '="' + i + '" title="' + ipucu + '" style="' + btn + ';background:' + renk + ';padding:1px 8px;margin-left:4px">' + yazi + '</button>';
+    let h = L.map((e, i) => {
+      const s = e.son;
+      const durum = e.hata ? '<span style="color:#f87171">⚠️ ' + esc(e.hata) + '</span>'
+        : pzEkCalisan.has(adNorm(e.ad)) ? '<span style="color:#9ca3af">kontrol ediliyor...</span>'
+        : !s ? '<span style="color:#6b7280">henüz kontrol edilmedi</span>'
+        : s.mt == null ? '⚪ pazar kapalı'
+        : (s.mt === 0 ? '🟢 Sell' : '🔵 Buy') + ' açık · ' + s.items.length + ' item · ' + fmt(s.items.reduce((a, x) => a + x.price, 0));
+      const bugun = PZ.satis.filter(x => x.kim && adNorm(x.kim) === adNorm(e.ad) && x.mt !== 1 && bugunMu(x.t));
+      return '<tr style="border-top:1px solid #3b2a10"><td style="padding:3px 0;font-weight:700;white-space:nowrap">👤 ' + esc(e.ad) + '</td>' +
+        '<td style="color:#9ca3af;white-space:nowrap;padding-left:8px">' + (e.chat ? '✈️ özelden' : '✈️ gruba') + '</td>' +
+        '<td style="padding-left:8px">' + durum + (s && !e.hata ? ' <span style="color:#6b7280">· ' + saatKisa(s.t) + '</span>' : '') + '</td>' +
+        '<td style="color:#fbbf24;white-space:nowrap;padding-left:8px">' + (bugun.length ? 'bugün ' + bugun.length + ' satış · ' + fmt(bugun.reduce((a, x) => a + x.price, 0)) : '') + '</td>' +
+        '<td style="text-align:right;white-space:nowrap">' + kb('pzek-kontrol', i, 'Kontrol', '#b45309', 'Şimdi kontrol et (1–2 sorgu)') +
+        kb('pzek-test', i, 'Test', '#0284c7', 'Bu kişiye Telegram\'dan örnek mesaj gönder') + kb('pzek-sil', i, 'Sil', '#4b5563', 'Takipten çıkar') + '</td></tr>';
+    }).join('');
+    const uyari = [];
+    if (L.length && !PZ.oto) uyari.push('⚠️ "5 dk\'da bir otomatik" kapalı: satışlar ancak Kontrol\'e basınca görülür, Telegram\'a otomatik yazılmaz.');
+    if (L.length && !(TG.token && TG.chat) && L.some(e => !e.chat || !TG.token)) uyari.push('⚠️ Telegram ayarı eksik (bot token / Chat ID): mesaj gönderilemez.');
+    if (!L.length) uyari.push('<span style="color:#6b7280">Arkadaşının karakterini ekle: pazarında bir şey satılınca ona Telegram\'dan yazarım (5 dk\'da bir kontrol, kişi başı 1–2 sorgu). En fazla ' + PZ_EK_MAX + ' kişi.</span>');
+    h += uyari.map(u => '<tr><td colspan="5" style="color:#fbbf24;padding-top:3px">' + u + '</td></tr>').join('');
+    t.innerHTML = h;
+  }
+
+  async function pzEkEkle(adVer) {
+    const yazi = (adVer || $('uskPzEkAd').value || '').trim();
+    const chat = $('uskPzEkChat').value.trim();
+    const sonuc = $('uskPzEkSonuc');
+    if (!yazi) { sonuc.textContent = 'Karakter adını ya da en az 3 harfini yaz.'; return; }
+    if (chat && !/^-?\d{3,20}$/.test(chat)) { sonuc.textContent = 'Chat ID sadece rakamlardan oluşur (grupsa başında - olur). Bilmiyorsan boş bırak ya da Bul\'a bas.'; return; }
+    if (!adVer && adNorm(yazi).length < 3) { sonuc.textContent = 'Kullanıcı adını ya da en az 3 harfini yaz.'; return; }
+    let isim = yazi, hazir = null;
+    if (!adVer && !pzEkBul(yazi)) {
+      sonuc.textContent = 'Aranıyor...';
+      try {
+        const r = await tgkAraOnbellek(yazi), b = tgkEslesen(r, yazi);
+        if (!b.secilen) {
+          sonuc.innerHTML = b.adlar.length
+            ? '🔎 "' + esc(yazi) + '" ile eşleşen ' + b.adlar.length + ' kullanıcı, hangisi? ' + tgkSirala(b.adlar, yazi).slice(0, 30).map(a =>
+                '<span data-pzekad="' + esc(a) + '" style="cursor:pointer;color:#fbbf24;text-decoration:underline;margin-right:10px">' + esc(a) + '</span>').join('')
+            : '"' + esc(yazi) + '" geçen, pazarı açık kullanıcı bulunamadı (pazarı kapalıysa aramada çıkmaz). ' +
+              '<span data-pzekad="' + esc(yazi) + '" style="cursor:pointer;color:#fbbf24;text-decoration:underline">Tam adı "' + esc(yazi) + '" ise yine de ekle</span>';
+          return;
+        }
+        isim = b.secilen; hazir = tgkAramadan(r, isim);
+      } catch (e) { sonuc.textContent = 'Hata: ' + e.message; return; }
+    }
+    if (PZ.ad && adNorm(isim) === adNorm(PZ.ad)) { sonuc.textContent = isim + ' senin Pazarım karakterin, yukarıda zaten takip ediliyor.'; return; }
+    let e = pzEkBul(isim);
+    if (!e && (PZ.ekler || []).length >= PZ_EK_MAX) { sonuc.textContent = 'En fazla ' + PZ_EK_MAX + ' kişi eklenebilir. Önce birini sil.'; return; }
+    $('uskPzEkAd').value = ''; $('uskPzEkChat').value = '';
+    if (e) {                                                          // zaten ekli: sadece Telegram hedefi güncellenir, sorgu yok
+      e.chat = chat; delete e.hata; pzKaydet(); pzRender();
+      sonuc.textContent = '✓ ' + e.ad + ' güncellendi: satışları ' + (chat ? 'özelden (Chat ID ' + chat + ')' : 'Telegram grubuna') + ' bildirilecek.';
+      return;
+    }
+    PZ.ekler = (PZ.ekler || []).concat([e = { ad: isim, chat }]);
+    const otoAcildi = !PZ.oto; PZ.oto = true;
+    pzKaydet();
+    sonuc.textContent = '✓ ' + isim + ' eklendi: satışları ' + (chat ? 'özelden (Chat ID ' + chat + ')' : 'Telegram grubuna') + ' bildirilecek.' +
+      (otoAcildi ? ' "5 dk\'da bir otomatik" açıldı.' : '') + ' İlk kontrol pazarındaki itemleri kaydeder, sonraki kontrollerde eksilenler satış sayılır.';
+    pzRender(); pzOtoKur();
+    if (hazir) pzEkSonuc(isim, hazir.mt, hazir.items); else pzEkKontrol(isim);
+  }
+
+  $('uskPzEkEkle').onclick = () => pzEkEkle();
+  $('uskPzEkAd').addEventListener('keydown', ev => { if (ev.key === 'Enter') pzEkEkle(); });
+  $('uskPzEkSonuc').addEventListener('click', ev => {
+    const x = ev.target.closest && ev.target.closest('[data-pzekad]'); if (x) pzEkEkle(x.getAttribute('data-pzekad'));
+  });
+  $('uskPzEkTablo').addEventListener('click', async ev => {
+    const b = ev.target.closest && ev.target.closest('button'); if (!b) return;
+    const L = PZ.ekler || [];
+    const i = +(b.getAttribute('data-pzek-kontrol') || b.getAttribute('data-pzek-test') || b.getAttribute('data-pzek-sil'));
+    const e = L[i]; if (!e) return;
+    const sonuc = $('uskPzEkSonuc');
+    if (b.hasAttribute('data-pzek-sil')) {
+      PZ.ekler = L.filter(x => x !== e); pzKaydet(); pzRender(); sonuc.textContent = e.ad + ' takipten çıkarıldı.';
+    } else if (b.hasAttribute('data-pzek-kontrol')) {
+      delete e.hata; pzEkKontrol(e.ad);
+    } else {
+      const hedef = e.chat || TG.chat;
+      if (!TG.token || !hedef) { sonuc.textContent = 'Önce Telegram ayarlarında bot token ve Chat ID gir.'; return; }
+      sonuc.textContent = 'Gönderiliyor...';
+      try {
+        await tgkGonder(hedef, '✅ USKO Pazar takip: ' + e.ad + ' pazarında bir şey satılınca buraya yazacağım. Örnek:\n\n' +
+          pzEkMetin(e.ad, [{ mt: 0, ad: 'Örnek Item (+7)', price: 12500000, onceki: Date.now() - 300000, t: Date.now() }]));
+        delete e.hata; pzKaydet(); pzEkRender();
+        sonuc.textContent = 'Test mesajı ' + (e.chat ? e.ad + ' kişisine özelden' : 'gruba') + ' gönderildi.';
+      } catch (err) {
+        sonuc.textContent = 'Gönderilemedi: ' + err.message + (e.chat ? ' (O kişi bota özelden /start yazmamış olabilir.)' : '');
+      }
+    }
+  });
+  // Chat ID bul: o kişi bota özelden /start yazar; dinleyici (hangi sekmede çalışıyorsa) bunu kaydeder.
+  // Dinleyici kapalıysa Telegram'daki bekleyen mesajlara doğrudan bakılır.
+  $('uskPzEkBul').onclick = async () => {
+    const sonuc = $('uskPzEkSonuc'); sonuc.textContent = 'Aranıyor...';
+    try {
+      let o = ls.get(K_TG_OZEL, null);
+      if (!o || Date.now() - o.t > 15 * 60000) {
+        o = null;
+        if (TG.token) {
+          if (tgPollAbort) { tgPollAbort.abort(); await sleep(500); }
+          const up = await tgApi('getUpdates', {});
+          const m = up.map(u => u.message).filter(m => m && m.chat && m.chat.type === 'private' && String(m.chat.id) !== String(TG.chat)).pop();
+          if (m) o = tgOzelKaydet(m);
+        }
+      }
+      if (!o) { sonuc.textContent = 'Bulunamadı. O kişi Telegram\'da botuna' + (tgBenimAd ? ' (@' + tgBenimAd + ')' : '') + ' özelden /start yazsın, sonra tekrar Bul\'a bas.'; return; }
+      $('uskPzEkChat').value = o.id;
+      sonuc.textContent = 'Bulundu: ' + (o.ad || '?') + ' — Chat ID ' + o.id + ' (' + saatKisa(o.t) + '\'de yazmış). Doğru kişiyse karakter adını yazıp Ekle\'ye bas.';
+    } catch (err) { sonuc.textContent = 'Hata: ' + err.message; }
+  };
+  function tgOzelKaydet(m) {
+    const c = m.chat, o = { id: String(c.id), ad: [c.first_name, c.last_name].filter(Boolean).join(' ') + (c.username ? ' @' + c.username : ''), t: (m.date * 1000) || Date.now() };
+    ls.set(K_TG_OZEL, o);
+    return o;
+  }
+
   // Otomatik kontrol: 5 dk'da bir, sadece tek sekmede (Web Locks) — birden çok sekme açıksa çift sorgu atılmaz
   let pzOtoVar = false;
   function pzOtoKur() {
@@ -1499,6 +1692,10 @@
     const dongu = async () => {
       while (PZ.oto) {
         if (PZ.ad && !pzCalisiyor && (!PZ.son || Date.now() - PZ.son.t >= PZ_OTO_MS - 5000)) await pzKontrol(false, PZ.ad).catch(() => {});
+        for (const e of (PZ.ekler || []).slice()) {                    // 4.19: eklenen kişiler, aynı 5 dk aralıkla
+          if (!PZ.oto) break;
+          if (!e.kt || Date.now() - e.kt >= PZ_OTO_MS - 5000) await pzEkKontrol(e.ad).catch(() => {});
+        }
         await sleep(30000);
       }
       pzOtoVar = false;
@@ -1560,7 +1757,7 @@
       });
     }
     if (kendi) {
-      const bugun = PZ.satis.filter(x => bugunMu(x.t));
+      const bugun = PZ.satis.filter(x => !x.kim && bugunMu(x.t));
       const sat = bugun.filter(x => x.mt === 0), alin = bugun.filter(x => x.mt === 1);
       const top = l => fmt(l.reduce((a, x) => a + x.price, 0));
       if (sat.length || alin.length) o += '\n';
@@ -1858,7 +2055,15 @@
           const m = u.message; if (!m || !m.chat) continue;
           tgSonGelen = m;
           if (m.from && m.from.is_bot) continue;                 // diğer botların mesajları
-          if (String(m.chat.id) !== String(TG.chat)) continue;  // sadece kayıtlı sohbet
+          if (String(m.chat.id) !== String(TG.chat)) {             // sadece kayıtlı sohbete cevap verilir
+            if (m.chat.type === 'private' && Date.now() / 1000 - m.date <= TGK_ESKI_SN) {
+              // 4.19: bota özelden yazan kişi (ör. satış bildirimi alacak arkadaş) — Pazarım'daki "Bul" düğmesi için kaydedilir
+              tgOzelKaydet(m);
+              if (/^\/start\b/i.test(m.text || '')) tgkGonder(m.chat.id, '👋 Merhaba! Chat ID\'n: ' + m.chat.id +
+                '\nSeni ekleyen kişinin programı, pazarında bir şey satılınca buraya yazacak.').catch(() => {});
+            }
+            continue;
+          }
           if (Date.now() / 1000 - m.date > TGK_ESKI_SN) continue; // sekme kapalıyken yazılmış eski mesaj
           try {
             const k = await tgkIsle(m);
@@ -2024,7 +2229,7 @@
     } else if (e.key === K_SONVERI) {
       SONVERI = ls.get(K_SONVERI, {}); render(); pzRender();
     } else if (e.key === K_PAZARIM) {
-      PZ = Object.assign({ ad: '', oto: false, bildir: true, son: null, satis: [] }, ls.get(K_PAZARIM, {})); pzRender();
+      PZ = pzYukle(); pzRender();
     } else if (e.key === K_ALARM) {
       // Başka sekmede (ör. Telegram'ı dinleyen sekme) alarm kuruldu/değişti: bu sekme takibi çalıştırıyorsa hemen kontrol et
       const eski = new Map(ALARM.map(a => [a.id, a.fiyat + '|' + a.oran]));

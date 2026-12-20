@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.16
+// @version      4.17
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -26,7 +26,7 @@
   const YENILEME_DK = 45;            // Sayfayı bu kadar dakikada bir yenile (sadece Tampermonkey ile çalışırken)
   const VARSAYILAN_AYAR = { kanallar: ['ATLAS4'], capraz: true, dusuk: 10, dusukUyari: false, ses: true, server: 50, serverUyari: true, minKar: 5 };
   // minKar (4.16): yeşil fırsatın kâr oranı bu %'nin altındaysa ses, Chrome bildirimi ve Telegram mesajı gelmez; sadece panelde görünür (0 = sınır yok)
-  // server: Sell pazarda en ucuz Atlas serverindeki fiyat, diğer serverlerin en ucuzundan en az % kaç düşükse mavi uyarı (0 = kapalı).
+  // server: Sell pazarda en ucuz Atlas serverindeki fiyat, diğer serverlerin en ucuzundan en az % kaç düşükse mavi uyarı (0 = kapalı). 4.17: en az 2 başka serverde Sell ilanı şart.
   //         Fark ucuz fiyata göre hesaplanır: %60 → 1.000.000'a karşı diğer serverlerde en az 1.600.000  // dusuk: Sell, Buy'ın en fazla % kaç üstündeyse "düşük fırsat" (0 = kapalı)
   const VARSAYILAN_LISTE = [
     ['111210001', 'Shard (+1)'],
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.16';
+  const SURUM = '4.17';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -261,7 +261,7 @@
     '<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto" title="Açıksa bir kanaldan alıp başka kanalda satmayı da fırsat sayar">' +
     '<input type="checkbox" id="uskCapraz">Kanal değiştirerek al-sat</label></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:6px 10px;background:#0b1a33;border-bottom:1px solid #1e3a8a">' +
-    '<label style="display:inline-flex;align-items:center;gap:3px" title="4 Atlas serverinin Sell pazarına bakar. En ucuz serverdeki fiyat, diğer serverlerin en ucuzundan bu kadar düşükse mavi uyarı verir. Fark ucuz fiyata göre: %60 yazarsan 1.000.000\'a karşı diğer serverlerde en az 1.600.000 olmalı. 0 = kapalı">' +
+    '<label style="display:inline-flex;align-items:center;gap:3px" title="4 Atlas serverinin Sell pazarına bakar. En ucuz serverdeki fiyat, diğer serverlerin en ucuzundan bu kadar düşükse mavi uyarı verir. Fark ucuz fiyata göre: %60 yazarsan 1.000.000\'a karşı diğer serverlerde en az 1.600.000 olmalı. Ucuz serverin dışında en az 2 serverde daha Sell ilanı yoksa uyarı verilmez (yemleme koruması). 0 = kapalı">' +
     'Server fiyat farkı: diğer serverler en az +<input id="uskServer" type="number" min="0" max="1000" style="width:48px;background:#111827;color:#e5e7eb;border:1px solid #3b82f6;border-radius:4px;padding:1px 3px">% pahalıysa</label>' +
     '<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer" title="Kapalıyken mavi uyarılar sadece panelde görünür; ses çalmaz, Chrome bildirimi gelmez">' +
     '<input type="checkbox" id="uskServerUyari">Mavide ses/bildirim</label></div>' +
@@ -305,7 +305,7 @@
     '<button id="uskEkle" style="' + btn + ';background:#2563eb">Ekle</button></div>' +
     '<div id="uskEkleSonuc" style="padding:0 10px 4px;color:#9ca3af"></div>' +
     '<table id="uskTablo" style="width:100%;border-collapse:collapse"></table>' +
-    '<div style="padding:6px 10px;color:#6b7280">Net = Buy × ' + (1 - VERGI).toFixed(2) + '. Fark = Net − Sell. Sell min / Buy max 0,0 lokasyonlu ilanlar ayıklanmış fiyattır. Fiyatın yanındaki A3/A4… hangi kanalda olduğunu gösterir. Fiyatın üstüne gelince satıcıyı ve koordinatı gösterir. Mavi satır: Sell pazarda bir serverdeki fiyat diğer serverlerden çok ucuz. Lokasyonu 0,0 olan ilanlar sayılmaz.' +
+    '<div style="padding:6px 10px;color:#6b7280">Net = Buy × ' + (1 - VERGI).toFixed(2) + '. Fark = Net − Sell. Sell min / Buy max 0,0 lokasyonlu ilanlar ayıklanmış fiyattır. Fiyatın yanındaki A3/A4… hangi kanalda olduğunu gösterir. Fiyatın üstüne gelince satıcıyı ve koordinatı gösterir. Mavi satır: Sell pazarda bir serverdeki fiyat diğer serverlerden çok ucuz (en az 2 başka serverde de Sell ilanı olmalı). Lokasyonu 0,0 olan ilanlar sayılmaz.' +
     (TM ? ' Sayfa ' + YENILEME_DK + ' dk\'da bir yenilenip kaldığı yerden devam eder.' : ' (Elle eklendi: sayfa yenilenirse durur.)') + '</div></div></div>';
   document.body.appendChild(box);
   const $ = id => box.querySelector('#' + id);
@@ -690,17 +690,19 @@
     return o;
   }
 
+  // 4.17: ucuz serverin dışında en az 2 serverde daha Sell ilanı olmalı (tek serverdeki yüksek ilan yemleme olabilir)
+  const SERVER_MIN_DIGER = 2;
   // Marj özetine göre server fiyat farkı adayı mı? (en ucuz server, diğerlerinin en ucuzundan en az %X ucuz)
   function serverAdayi(rows, x) {
     const v = Object.keys(KANALLAR).map(k => rows[k] && rows[k].sell).filter(p => p != null && p > 0).sort((a, b) => a - b);
-    return v.length >= 2 && v[1] >= v[0] * (1 + x / 100);
+    return v.length >= 1 + SERVER_MIN_DIGER && v[1] >= v[0] * (1 + x / 100);
   }
   // İlanlardan (0,0 hariç, 4 server) doğrulama: her serverin en ucuz ilanı; en ucuz server diğerlerinin en ucuzuyla kıyaslanır
   function serverHesapla(sl, x) {
     const enUcuz = {};
     sl.forEach(i => { if (!enUcuz[i.ch] || i.price < enUcuz[i.ch].price) enUcuz[i.ch] = i; });
     const kanallar = Object.keys(enUcuz).sort((a, b) => enUcuz[a].price - enUcuz[b].price);
-    if (kanallar.length < 2) return null;                   // tek serverde ilan varsa kıyas yok
+    if (kanallar.length < 1 + SERVER_MIN_DIGER) return null;   // 4.17: ucuz server + en az 2 başka serverde ilan yoksa kıyas yok (yemleme koruması)
     const c = enUcuz[kanallar[0]], ref = enUcuz[kanallar[1]];
     if (ref.price < c.price * (1 + x / 100)) return null;
     const diger = {};
@@ -798,7 +800,7 @@
     let sd = null;
     if (tur !== 'firsat' && sx > 0 && serverAdayi(rows, sx)) {
       // Marj aday gösteriyor: Sell ilanlarını açıp 0,0'ları ayıklayarak doğrula (fiyatlar değişmediyse sorgu atma)
-      const skaynak = sx + '|' + JSON.stringify(Object.keys(KANALLAR).map(k => (rows[k] ? rows[k].sell : null)));
+      const skaynak = 'm' + SERVER_MIN_DIGER + '|' + sx + '|' + JSON.stringify(Object.keys(KANALLAR).map(k => (rows[k] ? rows[k].sell : null)));
       if (s.skaynak === skaynak && s.sv !== undefined) sd = s.sv;
       else {
         const slTum = await ilanAl(0);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.22
+// @version      4.23
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.22';
+  const SURUM = '4.23';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -2200,11 +2200,12 @@
     // yoksa sitede kelimenin bir kısmıyla ara (en fazla 3 arama × 2 sorgu) ve gelen adları benzerliğe göre sırala.
     const havuz = () => { const h = new Map(Object.entries(ITEMAD)); bilinen.forEach((n, i) => h.set(i, n)); return h; };
     let y = yakinBul(ad, arti, havuz());
-    if (!(y.length && y[0][2] >= 0.8)) {
+    // Havuz eksik olabilir (daha iyi eşleşen item hiç görülmemiş olabilir): çok yakın (≥ %90) bir aday yoksa sitede de ara
+    if (!(y.length && y[0][2] >= 0.9)) {
       for (const t of yakinTerimler(ad)) {
         await itemBul(t, arti, true);                       // bulduğu tüm adları ITEMAD'a yazar
         y = yakinBul(ad, arti, havuz());
-        if (y.length && y[0][2] >= 0.8) break;
+        if (y.length && y[0][2] >= 0.9) break;
       }
     }
     y.yakin = true;
@@ -2234,12 +2235,32 @@
     }
     return d[a.length][b.length];
   }
-  // 0–1 benzerlik: yazılan ile item adı (artı ve [kod] hariç); kısa yazıldıysa adın baş kısmıyla da kıyaslanır
+  // 0–1 benzerlik: yazılan ile item adı (artı ve [kod] hariç). İki yol, hangisi yüksekse:
+  //  - bütün yazı: harf düzeltme mesafesi (kısa yazıldıysa adın baş kısmıyla da)
+  //  - kelime kelime (4.23): yazılan her kelime, addaki bir kelimenin başıyla kıyaslanır (kısaltma: "hepa exp iron bow" →
+  //    Hepa's Exceptional Iron Bow); kelime puanlarının ortalaması, adda karşılığı olmayan her kelime için az bir eksi
+  const kelimeler = x => String(x).toLowerCase().replace(/\s*\[\d+\]$/, '').replace(/\(\+\d+\)/g, ' ').replace(/['’`.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   function benzerlik(yazilan, nm) {
     const t = norm(yazilan).replace(/\(\+\d+\)/g, ''), n = norm(String(nm).replace(/\s*\[\d+\]$/, '')).replace(/\(\+\d+\)/g, '');
     if (t.length < 4 || !n) return 0;
     const r = (a, b) => 1 - mesafe(a, b) / Math.max(a.length, b.length);
-    return Math.max(r(t, n), t.length < n.length ? r(t, n.slice(0, t.length)) : 0);
+    const butun = Math.max(r(t, n), t.length < n.length ? r(t, n.slice(0, t.length)) : 0);
+    const tk = kelimeler(yazilan), nk = kelimeler(nm);
+    if (!tk.length || !nk.length) return butun;
+    const kullanilan = new Set();
+    let top = 0;
+    for (const w of tk) {
+      let en = 0, enI = -1;
+      nk.forEach((v, i) => {
+        const bas = v.slice(0, w.length);                                   // kelimenin başı (kısaltma)
+        const p = Math.max(1 - mesafe(w, bas) / w.length, r(w, v)) - (kullanilan.has(i) ? 0.3 : 0);
+        if (p > en) { en = p; enI = i; }
+      });
+      if (enI >= 0) kullanilan.add(enI);
+      top += Math.max(0, en);
+    }
+    const kelime = top / tk.length - 0.02 * Math.max(0, nk.length - kullanilan.size);
+    return Math.max(butun, kelime);
   }
   // Havuzdan en yakın adlar: [[id, ad, skor], ...] (skor ≥ 0,7, en fazla 6; aynı ada sahip farklı kodlar ayrı)
   function yakinBul(ad, arti, havuz) {
@@ -2253,14 +2274,13 @@
     const sayi = {}; out.forEach(x => { sayi[x[1]] = (sayi[x[1]] || 0) + 1; });
     return out.slice(0, 6).map(([i, n, sk]) => [i, sayi[n] > 1 && !/\[\d+\]$/.test(n) ? n + ' [' + i.slice(-3) + ']' : n, sk]);
   }
-  // Sitede denenecek kısa aramalar: en uzun kelimenin son harfi atılmış hali, diğer kelime, en uzun kelimenin ilk yarısı
+  // Sitede denenecek kısa aramalar (en fazla 3): uzun kelimeden kısaya her kelime (5+ harfliyse son harfi atılmış hali,
+  // sonda yazım hatası olabilir), kelime azsa en uzun kelimenin ilk yarısı
   function yakinTerimler(ad) {
     const kel = String(ad).toLowerCase().split(/\s+/).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
     if (!kel.length) return [];
-    const w = kel[0], t = [];
-    if (w.length >= 5) t.push(w.slice(0, -1));
-    if (kel[1]) t.push(kel[1]);
-    t.push(w.slice(0, Math.max(3, Math.ceil(w.length / 2))));
+    const t = kel.map(w => (w.length >= 5 ? w.slice(0, -1) : w));
+    t.push(kel[0].slice(0, Math.max(3, Math.ceil(kel[0].length / 2))));
     return [...new Set(t)].filter(x => x !== String(ad).toLowerCase()).slice(0, 3);
   }
   // Yakın ad sonucunda tek ve açık bir aday varsa onu seç (yoksa kullanıcıya liste gösterilir)

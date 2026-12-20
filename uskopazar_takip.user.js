@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.15
+// @version      4.16
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -24,7 +24,8 @@
   const VERGI = 0.03;                // Buy pazara satarken kesilen vergi (%3)
   const MIN_NET_KAR = 1;             // Bu tutarın altındaki net kâr fırsat sayılmaz
   const YENILEME_DK = 45;            // Sayfayı bu kadar dakikada bir yenile (sadece Tampermonkey ile çalışırken)
-  const VARSAYILAN_AYAR = { kanallar: ['ATLAS4'], capraz: true, dusuk: 10, dusukUyari: false, ses: true, server: 50, serverUyari: true };
+  const VARSAYILAN_AYAR = { kanallar: ['ATLAS4'], capraz: true, dusuk: 10, dusukUyari: false, ses: true, server: 50, serverUyari: true, minKar: 5 };
+  // minKar (4.16): yeşil fırsatın kâr oranı bu %'nin altındaysa ses, Chrome bildirimi ve Telegram mesajı gelmez; sadece panelde görünür (0 = sınır yok)
   // server: Sell pazarda en ucuz Atlas serverindeki fiyat, diğer serverlerin en ucuzundan en az % kaç düşükse mavi uyarı (0 = kapalı).
   //         Fark ucuz fiyata göre hesaplanır: %60 → 1.000.000'a karşı diğer serverlerde en az 1.600.000  // dusuk: Sell, Buy'ın en fazla % kaç üstündeyse "düşük fırsat" (0 = kapalı)
   const VARSAYILAN_LISTE = [
@@ -57,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.15';
+  const SURUM = '4.16';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -96,6 +97,8 @@
   const ayarAnahtar = () => AYAR.kanallar.slice().sort().join(',') + '|' + (AYAR.capraz ? 1 : 0) + '|' + (+AYAR.dusuk || 0);
   const dusukYuzde = () => Math.max(0, +AYAR.dusuk || 0);
   const serverYuzde = () => Math.max(0, +AYAR.server || 0);
+  const minKarYuzde = () => Math.max(0, +AYAR.minKar || 0);
+  const bildirimsiz = d => !!d && minKarYuzde() > 0 && yuzde(d.sell, d.buy) < minKarYuzde();   // 4.16: %X altı yeşil fırsat sessiz
   const SERVER_BASLIK = 'SELL PAZAR FARKLI SERVER FİYAT FARKI FAZLA';
   // Server fiyat farkı: en ucuz serverdeki fiyatın, diğer serverlerin en ucuzundan farkı (ucuz fiyata göre %)
   const serverFarkY = d => (d && d.ref ? (d.ref.price - d.sell) / d.sell * 100 : null);
@@ -253,6 +256,8 @@
     'Düşük fırsat: Buy +<input id="uskDusuk" type="number" min="0" max="100" style="width:42px;background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:4px;padding:1px 3px">%</label>' +
     '<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer" title="Kapalıyken sarı düşük fırsatlar sadece panelde görünür; ses çalmaz, Chrome bildirimi gelmez">' +
     '<input type="checkbox" id="uskDusukUyari">Sarıda ses/bildirim</label>' +
+    '<label style="display:inline-flex;align-items:center;gap:3px" title="Yeşil fırsatın kâr oranı bu yüzdenin altındaysa ses, Chrome bildirimi ve Telegram mesajı gelmez; fırsat sadece panelde görünür. 0 = sınır yok">' +
+    'Bildirim için min kâr: %<input id="uskMinKar" type="number" min="0" max="1000" step="0.5" style="width:42px;background:#111827;color:#e5e7eb;border:1px solid #16a34a;border-radius:4px;padding:1px 3px"></label>' +
     '<label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto" title="Açıksa bir kanaldan alıp başka kanalda satmayı da fırsat sayar">' +
     '<input type="checkbox" id="uskCapraz">Kanal değiştirerek al-sat</label></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:6px 10px;background:#0b1a33;border-bottom:1px solid #1e3a8a">' +
@@ -453,6 +458,7 @@
     $('uskCapraz').checked = !!AYAR.capraz;
     $('uskDusuk').value = dusukYuzde();
     $('uskDusukUyari').checked = !!AYAR.dusukUyari;
+    $('uskMinKar').value = minKarYuzde();
     $('uskServer').value = serverYuzde();
     $('uskServerUyari').checked = AYAR.serverUyari !== false;
     $('uskSes').textContent = AYAR.ses === false ? '🔇' : '🔊';
@@ -475,6 +481,7 @@
   $('uskCapraz').onchange = () => { AYAR.capraz = $('uskCapraz').checked; ayarDegisti(); };
   $('uskSes').onclick = () => { AYAR.ses = AYAR.ses === false; kaydetAyar(); ayarGoster(); uyariGuncelle(); };
   $('uskDusukUyari').onchange = () => { AYAR.dusukUyari = $('uskDusukUyari').checked; kaydetAyar(); };
+  $('uskMinKar').onchange = () => { AYAR.minKar = Math.min(1000, Math.max(0, +String($('uskMinKar').value).replace(',', '.') || 0)); kaydetAyar(); ayarGoster(); render(); };   // sadece bildirimi etkiler, fırsatları sıfırlamaz
   $('uskDusuk').onchange = () => { AYAR.dusuk = Math.min(100, Math.max(0, +$('uskDusuk').value || 0)); ayarDegisti(); };
   $('uskServerUyari').onchange = () => { AYAR.serverUyari = $('uskServerUyari').checked; kaydetAyar(); };
   $('uskServer').onchange = () => { AYAR.server = Math.min(1000, Math.max(0, Math.round(+$('uskServer').value || 0))); ayarDegisti(); };
@@ -549,8 +556,10 @@
       const d = state[id].detay;
       const degistir = d.sch !== d.bch
         ? '<div style="color:#fbbf24;margin-top:3px">Kanal değiştir: ' + uzun(d.sch) + ' → ' + uzun(d.bch) + '</div>' : '';
-      return '<div style="margin:6px 0;padding:8px;border-radius:8px;background:#052e16;border:1px solid #16a34a">' +
-        '<b style="color:#4ade80">FIRSAT: ' + esc(ad) + '</b> — net kâr <b>' + fmt(net(d.buy) - d.sell) + ' (' + fmtY(yuzde(d.sell, d.buy)) + ')</b><br>' +
+      const sessiz = bildirimsiz(d);
+      return '<div style="margin:6px 0;padding:8px;border-radius:8px;background:#052e16;border:1px solid #16a34a' + (sessiz ? ';opacity:.6' : '') + '">' +
+        '<b style="color:#4ade80">FIRSAT: ' + esc(ad) + '</b> — net kâr <b>' + fmt(net(d.buy) - d.sell) + ' (' + fmtY(yuzde(d.sell, d.buy)) + ')</b>' +
+        (sessiz ? ' <span style="color:#9ca3af" title="Kâr oranı bildirim sınırının altında: ses, Chrome bildirimi ve Telegram mesajı gönderilmedi">🔕 %' + minKarYuzde().toLocaleString('tr-TR') + ' altı, bildirim yok</span>' : '') + '<br>' +
         'AL (' + uzun(d.sch) + ', Sell pazarı): <b>' + esc(d.seller) + '</b> @ ' + d.sloc + ' — ' + fmt(d.sell) + '<br>' +
         'SAT (' + uzun(d.bch) + ', Buy pazarı): <b>' + esc(d.buyer) + '</b> @ ' + d.bloc + ' — ' + fmt(d.buy) + ' → vergi sonrası ' + fmt(net(d.buy)) +
         degistir + ysatHtml(d) + '<span style="color:#6b7280">' + saat(state[id].t) + '</span></div>';
@@ -576,6 +585,7 @@
   }
 
   function uyar(ad, d, tur) {
+    if (tur === 'firsat' && bildirimsiz(d)) return true;   // 4.16: kâr oranı min sınırın altında: ses, bildirim, Telegram yok
     const dusuk = tur === 'dusuk', server = tur === 'server';
     const sesBildirim = dusuk ? AYAR.dusukUyari : server ? AYAR.serverUyari !== false : true;   // sarı/mavide ses-bildirim kutuya bağlı
     if (sesBildirim && AYAR.ses !== false) try {
@@ -605,6 +615,7 @@
   function tgFirsat(ad, d, tur, sonra) {
     const dusuk = tur === 'dusuk', server = tur === 'server';
     if (!(TG.acik && TG.token && TG.chat && (dusuk ? TG.dusuk !== false : server ? TG.server !== false : true))) return true;
+    if (tur === 'firsat' && bildirimsiz(d)) return true;
     if (svDetayEski(d, tur).length) return false;
     tgGonder((sonra ? '🕒 (Site verisi gecikmeliydi, şimdi güncel — fırsat hâlâ açık)\n' : '') + tgMesaj(ad, d, tur))
       .catch(e => { $('uskUyari').textContent = 'Telegram hatası: ' + e.message; });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.21
+// @version      4.22
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.21';
+  const SURUM = '4.22';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -840,8 +840,8 @@
     try {
       const r = await alarmItemBul(ad, arti);
       if (!r.length) { sonuc.textContent = 'Bulunamadı. Adı sitedeki gibi yaz (ör. "Iron Bow") ve + seviyesini ayrı kutuya gir ya da item kodunu yaz. Item şu an pazarda hiç yoksa adla bulunamaz, kodla kurabilirsin.'; return; }
-      if (r.length > 1) {
-        sonuc.innerHTML = 'Birden fazla item var, hangisi? ' + r.map(([iid, nm]) => '<a href="#" data-al-sec="' + iid + '" data-al-ad="' + esc(nm) + '" style="color:#5eead4">' + esc(nm) + ' (' + iid + ')</a>').join(' · ');
+      if (r.length > 1 && !yakinTek(r)) {
+        sonuc.innerHTML = (r.yakin ? '"' + esc(ad) + '" bulunamadı. Bunlardan biri mi? ' : 'Birden fazla item var, hangisi? ') + r.map(([iid, nm]) => '<a href="#" data-al-sec="' + iid + '" data-al-ad="' + esc(nm) + '" style="color:#5eead4">' + esc(nm) + ' (' + iid + ')</a>').join(' · ');
         sonuc.onclick = e => {
           const iid = e.target && e.target.getAttribute('data-al-sec'); if (!iid) return; e.preventDefault();
           const a = alarmKur(iid, e.target.getAttribute('data-al-ad'), yon, f, oran);
@@ -850,7 +850,7 @@
         return;
       }
       const a = alarmKur(r[0][0], r[0][1], yon, f, oran);
-      sonuc.textContent = YON_AD[yon] + ' alarmı kuruldu: ' + a.ad + ' — ' + alarmAralik(a) + (running ? '' : ' (Takip durmuş: çalışması için Başlat\'a bas.)');
+      sonuc.textContent = (r.yakin ? '"' + ad + '" bulunamadı, en yakın item seçildi. ' : '') + YON_AD[yon] + ' alarmı kuruldu: ' + a.ad + ' — ' + alarmAralik(a) + (running ? '' : ' (Takip durmuş: çalışması için Başlat\'a bas.)');
       $('uskAlAd').value = ''; $('uskAlArti').value = ''; $('uskAlFiyat').value = '';
     } catch (e) { sonuc.textContent = 'Hata: ' + e.message; }
   }
@@ -1955,13 +1955,15 @@
     const ek = ' ' + kalan[kalan.length - 1] + (oran ? ' %' + oran : '');
     let r;
     try { r = await alarmItemBul(ad, arti); } catch (e) { return '⚠️ Item aranamadı: ' + e.message; }
-    if (!r.length) return '🔎 "' + ad + (arti ? ' +' + arti : '') + '" bulunamadı.\nArtıyı ayrı yaz (ör. ' + kmt + ' iron bow +7 100m). Item şu an pazarda hiç yoksa adla bulunamaz, kodla kur: ' + kmt + ' 168410007 100m';
-    if (r.length > 1) return '🔎 Birden fazla item var, kodla yaz:\n' + r.map(([i, n]) => n + ' — ' + kmt + ' ' + i + ek).join('\n');
+    if (!r.length) return '🔎 "' + ad + (arti ? ' +' + arti : '') + '" bulunamadı, benzer bir item de çıkmadı.\nArtıyı ayrı yaz (ör. ' + kmt + ' iron bow +7 100m). Item şu an pazarda hiç yoksa adla bulunamaz, kodla kur: ' + kmt + ' 168410007 100m';
+    if (r.length > 1 && !yakinTek(r)) return (r.yakin ? '🔎 "' + ad + (arti ? ' +' + arti : '') + '" bulunamadı. Bunlardan biri mi? Kodla yaz:\n' : '🔎 Birden fazla item var, kodla yaz:\n') +
+      r.map(([i, n]) => n + ' — ' + kmt + ' ' + i + ek).join('\n');
     const [id, nm] = r[0];
+    const duzeltme = r.yakin ? '✏️ "' + ad + '" bulunamadı, en yakın item: ' + nm + '. Yanlışsa /alarmsil ile sil.\n' : '';
     const vardi = !!alarmBul(id, yon);
     const a = alarmKur(id, nm, yon, fiyat, oran, true);
     const al = alSt(a);
-    return '✅ ' + YON_AD[yon] + ' alarmı ' + (vardi ? 'güncellendi' : 'kuruldu') + ': ' + nm + '\n' +
+    return duzeltme + '✅ ' + YON_AD[yon] + ' alarmı ' + (vardi ? 'güncellendi' : 'kuruldu') + ': ' + nm + '\n' +
       (yon === 'sell' ? 'Biri ' + AYAR.kanallar.map(kisa).join(' ') + ' kanallarında Sell pazarına ' + fmt(alarmSinir(a)) + ' ve altına koyarsa haber veririm (gidip alabilirsin).'
         : 'Biri ' + AYAR.kanallar.map(kisa).join(' ') + ' kanallarında Buy pazarına ' + fmt(alarmSinir(a)) + ' ve üstüne alış kurarsa haber veririm (gidip satabilirsin).') + '\n' +
       (al ? (al.anahtar ? YON_IKON[yon] + ' Şu an eşleşen var (ayrı mesaj gönderildi).' : 'Şu an eşleşen yok. ' + alarmDurumMetin(a, al))
@@ -2133,10 +2135,10 @@
     if (/^\d{6,}$/.test(ad)) { const m = await marj(ad); return [[ad, m.name || ad]]; }   // Doğrudan item kodu
     const hedef = norm(arti !== '' ? ad + '(+' + arti + ')' : ad);
     const ids = new Map(), yakin = new Map();
-    const kontrolEt = (iid, nm) => { if (!iid) return; if (norm(nm) === hedef) ids.set(iid, nm); else if (kismi && adUyar(nm, ad, arti)) yakin.set(iid, nm); };
+    const kontrolEt = (iid, nm) => { if (!iid) return; itemAdKaydet(iid, nm); if (norm(nm) === hedef) ids.set(iid, nm); else if (kismi && adUyar(nm, ad, arti)) yakin.set(iid, nm); };
     for (const mt of [0, 1]) {
       const bekle = 2500 - (Date.now() - sonSorgu); if (bekle > 0) await sleep(bekle);
-      const html = await liste({ searchValue: ad, merchantType: mt, serverType: FAMILY_TYPE, Item_Arti: arti || 0 });
+      const html = await liste(Object.assign({ searchValue: ad, merchantType: mt, serverType: FAMILY_TYPE, Item_Arti: arti || 0 }, kismi ? { limitType: 192 } : {}));
       if (html.trim()[0] === '{') {                       // Site "hangi item?" seçim listesi döndürdüyse
         try {
           const j = JSON.parse(html);
@@ -2151,6 +2153,7 @@
         });
       }
     }
+    itemAdSakla();
     const bulunan = ids.size ? ids : yakin;
     const sayi = {};                                      // aynı adlı farklı kodlar: adın sonuna [son 3 hane]
     bulunan.forEach(nm => { sayi[nm] = (sayi[nm] || 0) + 1; });
@@ -2191,15 +2194,77 @@
     // Kısmi ad (4.18): "iron bow +7", "mirage +8", "iron b +7" — önce takip listesi/alarmlar (sorgu yok), yoksa sitede ara
     const kismiYerel = [...bilinen].filter(([, n]) => adUyar(n, ad, arti));
     if (kismiYerel.length) return kismiYerel;
-    let r = await itemBul(ad, arti, true);
-    // Sitede yazılan haliyle bir şey çıkmadıysa ve birden fazla kelime varsa en uzun kelimeyle bir kez daha ara (ör. "irn bow" → "bow")
-    const kel = ad.split(/\s+/).filter(Boolean);
-    if (!r.length && kel.length > 1) {
-      const uzunK = kel.slice().sort((a, b) => b.length - a.length)[0];
-      if (uzunK.length >= 3) r = (await itemBul(uzunK, arti, true)).filter(([, n]) => adUyar(n, uzunK, arti));
+    const r = await itemBul(ad, arti, true);
+    if (r.length) return r.slice(0, 12);
+    // 4.22 Yazım hatası ("iron impack" → Iron Impact): önce daha önce görülmüş item adları arasında en yakınlar (sorgu yok),
+    // yoksa sitede kelimenin bir kısmıyla ara (en fazla 3 arama × 2 sorgu) ve gelen adları benzerliğe göre sırala.
+    const havuz = () => { const h = new Map(Object.entries(ITEMAD)); bilinen.forEach((n, i) => h.set(i, n)); return h; };
+    let y = yakinBul(ad, arti, havuz());
+    if (!(y.length && y[0][2] >= 0.8)) {
+      for (const t of yakinTerimler(ad)) {
+        await itemBul(t, arti, true);                       // bulduğu tüm adları ITEMAD'a yazar
+        y = yakinBul(ad, arti, havuz());
+        if (y.length && y[0][2] >= 0.8) break;
+      }
     }
-    return r.slice(0, 12);
+    y.yakin = true;
+    return y;
   }
+  // --- Yakın ad (4.22) ---
+  // Görülen item adları (id → ad): sitede yapılan aramalardan toplanır, yazım hatası olunca sorgusuz aday havuzu olur
+  const K_ITEMAD = 'uskTakipItemAd';
+  let ITEMAD = ls.get(K_ITEMAD, {});
+  let itemAdYeni = false;
+  function itemAdKaydet(id, nm) { if (id && nm && ITEMAD[id] !== nm) { ITEMAD[id] = nm; itemAdYeni = true; } }
+  function itemAdSakla() {
+    if (!itemAdYeni) return; itemAdYeni = false;
+    const k = Object.keys(ITEMAD); if (k.length > 3000) k.slice(0, k.length - 3000).forEach(i => delete ITEMAD[i]);
+    ls.set(K_ITEMAD, ITEMAD);
+  }
+  WATCH.forEach(([i, n]) => itemAdKaydet(i, String(n).replace(/\s*\[\d+\]$/, '')));
+  // Harf düzeltme mesafesi (yer değiştirme dahil)
+  function mesafe(a, b) {
+    const d = [];
+    for (let i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (let j = 0; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+  }
+  // 0–1 benzerlik: yazılan ile item adı (artı ve [kod] hariç); kısa yazıldıysa adın baş kısmıyla da kıyaslanır
+  function benzerlik(yazilan, nm) {
+    const t = norm(yazilan).replace(/\(\+\d+\)/g, ''), n = norm(String(nm).replace(/\s*\[\d+\]$/, '')).replace(/\(\+\d+\)/g, '');
+    if (t.length < 4 || !n) return 0;
+    const r = (a, b) => 1 - mesafe(a, b) / Math.max(a.length, b.length);
+    return Math.max(r(t, n), t.length < n.length ? r(t, n.slice(0, t.length)) : 0);
+  }
+  // Havuzdan en yakın adlar: [[id, ad, skor], ...] (skor ≥ 0,7, en fazla 6; aynı ada sahip farklı kodlar ayrı)
+  function yakinBul(ad, arti, havuz) {
+    const out = [];
+    havuz.forEach((nm, id) => {
+      if (arti !== '' && !norm(nm).includes('(+' + arti + ')')) return;
+      const sk = benzerlik(ad, nm);
+      if (sk >= 0.7) out.push([id, nm, sk]);
+    });
+    out.sort((a, b) => b[2] - a[2]);
+    const sayi = {}; out.forEach(x => { sayi[x[1]] = (sayi[x[1]] || 0) + 1; });
+    return out.slice(0, 6).map(([i, n, sk]) => [i, sayi[n] > 1 && !/\[\d+\]$/.test(n) ? n + ' [' + i.slice(-3) + ']' : n, sk]);
+  }
+  // Sitede denenecek kısa aramalar: en uzun kelimenin son harfi atılmış hali, diğer kelime, en uzun kelimenin ilk yarısı
+  function yakinTerimler(ad) {
+    const kel = String(ad).toLowerCase().split(/\s+/).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
+    if (!kel.length) return [];
+    const w = kel[0], t = [];
+    if (w.length >= 5) t.push(w.slice(0, -1));
+    if (kel[1]) t.push(kel[1]);
+    t.push(w.slice(0, Math.max(3, Math.ceil(w.length / 2))));
+    return [...new Set(t)].filter(x => x !== String(ad).toLowerCase()).slice(0, 3);
+  }
+  // Yakın ad sonucunda tek ve açık bir aday varsa onu seç (yoksa kullanıcıya liste gösterilir)
+  const yakinTek = r => !!r.yakin && r.length > 0 && r[0][2] >= 0.8 && (r.length === 1 || r[0][2] - r[1][2] >= 0.08);
 
   // ---------------- Döngü ----------------
   async function dongu(token) {

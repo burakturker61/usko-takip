@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.24
+// @version      4.25
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.24';
+  const SURUM = '4.25';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -269,6 +269,7 @@
     '<button id="uskTgBtn" style="' + btn + ';background:#0284c7">Telegram</button>' +
     '<button id="uskGecmisBtn" style="' + btn + ';background:#7c3aed">Geçmiş</button>' +
     '<button id="uskPazarimBtn" style="' + btn + ';background:#b45309" title="Kendi karakterinin Sell/Buy pazarını göster">Pazarım</button>' +
+    '<button id="uskKutuBtn" style="' + btn + ';background:#7e22ce" title="Kutudan fiyat: oyundaki kutunun ekran görüntüsünü yapıştır, itemleri tanıyıp fiyatlarını getirir">📷 Kutu</button>' +
     '<button id="uskAlarmBtn" style="' + btn + ';background:#0f766e" title="Buy / Sell alarmı: belirlediğin fiyata alan ya da satan çıkınca haber verir">🔔</button>' +
     '<button id="uskBasla" style="' + btn + ';background:#16a34a">Başlat</button>' +
     '<button id="uskYeniSurum" style="' + btn + ';background:#db2777;display:none" title="Yeni sürüm var. Tıklayınca Tampermonkey güncelleme sayfası açılır, Güncelle\'ye bas">🔄</button>' +
@@ -346,6 +347,18 @@
     '<div id="uskAlSonuc" style="margin-top:4px;color:#9ca3af"></div>' +
     '<table id="uskAlTablo" style="width:100%;border-collapse:collapse;margin-top:4px;color:#e5e7eb;font:inherit"></table>' +
     '<div style="margin-top:4px;color:#6b7280"><b style="color:#2dd4bf">Buy</b>: elindeki itemi satmak için; Buy pazarında hedef ve üstüne alan çıkınca (%5 → hedefin %5 altına kadar da). <b style="color:#fb7185">Sell</b>: aradığın itemi almak için; Sell pazarında hedef ve altına satan çıkınca (%5 → hedefin %5 üstüne kadar da). Seçili kanallara bakılır, 0,0 lokasyonlu ilanlar sayılmaz. Takip listesinde olmayan itemler de turda kontrol edilir. Takip çalışırken (Başlat) çalışır. Telegram\'dan: /alarmbuy iron bow +7 100m · /alarmsell iron bow +7 100m %5</div></div>' +
+    '<div id="uskKutu" style="display:none;padding:6px 10px;border-top:1px solid #7e22ce;border-bottom:1px solid #7e22ce;background:#160b20">' +
+    '<div style="display:flex;gap:8px;align-items:center"><b style="white-space:nowrap">📷 Kutudan fiyat</b>' +
+    '<div id="uskKtYapistir" tabindex="0" style="flex:1;border:2px dashed #7e22ce;border-radius:8px;padding:6px 8px;color:#c4b5fd;cursor:pointer;outline:none">' +
+    'Oyunda kutunun ekran görüntüsünü al (PrtSc, ya da Win+Shift+S ile kes), bu bölüm açıkken Ctrl+V yap. Sürükle bırak ya da tıklayıp dosya seçmek de olur.</div>' +
+    '<input id="uskKtDosya" type="file" accept="image/*" style="display:none">' +
+    '<button id="uskKtTemizle" style="' + btn + ';background:#4b5563">Temizle</button></div>' +
+    '<div id="uskKtDurum" style="margin-top:6px;color:#9ca3af"></div>' +
+    '<table id="uskKtTablo" style="width:100%;border-collapse:collapse;margin-top:4px;color:#e5e7eb;font:inherit"></table>' +
+    '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span id="uskKtKut" style="flex:1;color:#9ca3af"></span>' +
+    '<button id="uskKtTaraBtn" style="' + btn + ';background:#6d28d9">Kütüphaneyi kur</button>' +
+    '<button id="uskKtTakip" style="' + btn + ';background:#b45309" title="Tanınan itemleri takip listesine ekler">Hepsini takibe ekle</button></div>' +
+    '<div style="margin-top:4px;color:#6b7280">Fiyatlar sitenin Marj özetinden gelir (0,0 lokasyonlu ilanlar dahil olabilir). Üstte Sell, altta mavi Buy. Artı yanlış okunduysa yanındaki kutudan düzelt; program rakamı öğrenir.</div></div>' +
     '<div id="uskGovde">' +
     '<div style="display:flex;gap:6px;padding:6px 10px;align-items:center">' +
     '<input id="uskAd" placeholder="Item adı (ör. Iron Bow) veya item kodu" style="flex:1;background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:4px 6px">' +
@@ -362,7 +375,7 @@
   let kucuk = ls.get(K_KUCUK, false) === true;
   function kucukUygula() {
     $('uskIcerik').style.display = kucuk ? 'none' : '';
-    ['uskBaslikEk', 'uskTgBtn', 'uskGecmisBtn', 'uskPazarimBtn', 'uskAlarmBtn'].forEach(i => { $(i).style.display = kucuk ? 'none' : ''; });
+    ['uskBaslikEk', 'uskTgBtn', 'uskGecmisBtn', 'uskPazarimBtn', 'uskKutuBtn', 'uskAlarmBtn'].forEach(i => { $(i).style.display = kucuk ? 'none' : ''; });
     $('uskMiniOzet').style.display = kucuk ? '' : 'none';
     box.style.width = kucuk ? 'auto' : '640px';
     box.style.overflow = kucuk ? 'hidden' : 'auto';
@@ -886,7 +899,9 @@
       await window.uskRefreshToken(); await sleep(3000); return liste(params, true);
     }
     if (!r.ok) throw new Error('liste ' + r.status);
-    return r.text();
+    const t = await r.text();
+    try { ktHasat(t); } catch (e) {}                       // 4.25: görülen item resimleri kütüphaneye
+    return t;
   }
 
   // Bir itemin ilanları: tüm Atlas kanallarından tek sorguda (0,0 lokasyon hariç). mt: 0=Sell, 1=Buy
@@ -2314,6 +2329,756 @@
   // Yakın ad sonucunda tek ve açık bir aday varsa onu seç (yoksa kullanıcıya liste gösterilir)
   const yakinTek = r => !!r.yakin && r.length > 0 && r[0][2] >= 0.8 && (r.length === 1 || r[0][2] - r[1][2] >= 0.08);
 
+  // ---------------- 4.25: Kutudan fiyat (oyun ekran görüntüsünden item tanıma) ----------------
+  // Oyundaki kutu / envanter ekran görüntüsü panele yapıştırılır (Ctrl+V), sürüklenir ya da dosyadan seçilir.
+  // 1) Kutular (gri çerçeveli kareler) bulunur. 2) Her kutunun resmi sitedeki item resimleriyle karşılaştırılır
+  //    (16×16 renkli parmak izi; sol üstteki +N yazısının olduğu köşe sayılmaz). 3) Sol üstteki +N rakamı ve rengi
+  //    okunur: mor = Upgrade, sarı = Rare, mavi = Magical. 4) Fiyatlar Marj sorgusuyla gelir (item başına 1 sorgu, 1 sn arayla).
+  // Resim kütüphanesi bu tarayıcıda (IndexedDB "uskTakipKutuphane") tutulur:
+  //  - zırh resimleri kalıpla eklenir: itemicon_2_<set>00_<parça>0_0 (parça 1 pauldron, 2 pants, 3 helmet, 4 gauntlets,
+  //    5 boots). Bunlar düz resim dosyası, sitenin sorgu sınırına girmez. Adı bilinmeyen zırhın kodu kalıptan tahmin edilir
+  //    (2 + set + parça + 00N / 51N) ve Marj sorgusuyla doğrulanır.
+  //  - "Kütüphaneyi kur": kelime aramaları (Sell + Buy, 192 ilan), aralarında 3 sn. Yaklaşık 5 dk, bir kere yeter.
+  //  - Programın attığı her ilan sorgusundaki itemler (ad, kod, resim, tür) kendiliğinden eklenir.
+  // Emin olunamayan item sorulur, tanınamayanın adı yazdırılır; seçilen / öğretilen resim bir daha sorulmaz.
+  const KT_IZ = 16;                          // parmak izi boyu (16×16 RGB)
+  const KT_GUVEN = 30;                       // bu mesafenin altı: kesin
+  const KT_SINIR = 44, KT_ACIK_FARK = 10;    // bu mesafenin altında ve en yakın başka resim en az bu kadar uzaksa: kesin
+  const KT_SUPHE = 46, KT_SUPHE_FARK = 4;                       // bunun altı: "emin değil" (sorulur), üstü: tanınamadı
+  const KT_RAKAM_ESIK = 9, KT_RAKAM_FARK = 2;   // rakam okuma: en yakın örneğe uzaklık sınırı ve ikinci rakamla en az fark
+  const KT_MARJ_ARA = 1000;                  // fiyat sorguları arası (ms)
+  const KT_TARA_ARA = 3000;                  // kütüphane taramasında ilan sorguları arası (ms)
+  const KT_ZIRH_SET = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '20', '21', '22', '23', '41', '42', '43', '44', '45', '46', '47',
+    '48', '49', '61', '62', '63', '64', '65', '66', '67', '68', '69', '81', '82', '83', '84', '85', '86', '87', '88', '89'];
+  const KT_KELIME = ['Pauldron', 'Pads', 'Pants', 'Helmet', 'Gauntlets', 'Boots', 'Armor', 'Shield', 'Dagger', 'Knife', 'Sword', 'Blade',
+    'Axe', 'Club', 'Mace', 'Hammer', 'Star', 'Spear', 'Pike', 'Halberd', 'Trident', 'Bow', 'Staff', 'Ring', 'Earring', 'Pendant',
+    'Necklace', 'Belt', 'Krowaz', 'Iron', 'Raptor', 'Mirage', 'Old', 'Priest', 'Rogue', 'Mage', 'Plate', 'Chitin', 'Shell', 'Scroll',
+    'Stone', 'Gem', 'Cloak', 'Robe', 'Coat', 'Glove', 'Shoes', 'Leather', 'Silk', 'Lance', 'Glaive', 'Wand', 'Scythe', 'Dark'];
+  const K_KT = 'uskTakipKutu';               // { taramaT, tercih: { ic: kok }, rakam: [{ k, b }] }
+  let KTA = Object.assign({ taramaT: 0, tercih: {}, rakam: [] }, ls.get(K_KT, {}));
+  const ktKaydet = () => ls.set(K_KT, KTA);
+  const KT = { db: null, hazir: null, ikon: new Map(), item: new Map(), icItem: new Map(), izSira: new Set(), izCalis: 0, izBekleyen: [],
+    yaz: { ikon: [], item: [] }, yazZaman: null, tarama: null, satirlar: [], resim: null, marj: {}, sonMarj: 0, cozuluyor: false };
+  // Sitenin item rengi (tooltip türü) → oyundaki +N rengi
+  const KT_TUR = { mor: /upgrade/i, sari: /rare/i, mavi: /magic/i };
+  const KT_RENK_AD = { mor: 'Upgrade', sari: 'Rare', mavi: 'Magical' };
+  const KT_RENK_CSS = { mor: '#d79be0', sari: '#f2d24b', mavi: '#7cc4f5' };
+
+  function ktAc() {
+    if (KT.hazir) return KT.hazir;
+    KT.hazir = new Promise(res => {
+      let rq;
+      try { rq = indexedDB.open('uskTakipKutuphane', 1); } catch (e) { res(false); return; }
+      rq.onupgradeneeded = () => {
+        const d = rq.result;
+        if (!d.objectStoreNames.contains('ikon')) d.createObjectStore('ikon', { keyPath: 'ic' });
+        if (!d.objectStoreNames.contains('item')) d.createObjectStore('item', { keyPath: 'id' });
+      };
+      rq.onerror = () => res(false);
+      rq.onsuccess = () => {
+        KT.db = rq.result;
+        try {
+          const tx = KT.db.transaction(['ikon', 'item']);
+          const a = tx.objectStore('ikon').getAll(), b = tx.objectStore('item').getAll();
+          tx.oncomplete = () => {
+            a.result.forEach(x => { if (!KT.ikon.has(x.ic)) { if (x.f) x.f = new Uint8Array(x.f); KT.ikon.set(x.ic, x); } });
+            b.result.forEach(x => { if (!KT.item.has(x.id)) ktItemKoy(x, true); });
+            res(true); ktKutRender();
+          };
+          tx.onerror = () => res(false);
+        } catch (e) { res(false); }
+      };
+    });
+    return KT.hazir;
+  }
+  function ktYaz(depo, o) {
+    KT.yaz[depo].push(o);
+    if (KT.yazZaman) return;
+    KT.yazZaman = setTimeout(() => {
+      KT.yazZaman = null;
+      if (!KT.db) return;
+      const ik = KT.yaz.ikon.splice(0), it = KT.yaz.item.splice(0);
+      try {
+        const tx = KT.db.transaction(['ikon', 'item'], 'readwrite');
+        ik.forEach(x => tx.objectStore('ikon').put(x)); it.forEach(x => tx.objectStore('item').put(x));
+      } catch (e) {}
+    }, 1500);
+  }
+  function ktItemKoy(o, yuklendi) {
+    const eski = KT.item.get(o.id);
+    if (eski && eski.ic !== o.ic) { const s = KT.icItem.get(eski.ic); if (s) s.delete(o.id); }
+    KT.item.set(o.id, o);
+    (KT.icItem.get(o.ic) || KT.icItem.set(o.ic, new Set()).get(o.ic)).add(o.id);
+    if (!yuklendi) ktYaz('item', o);
+  }
+  // "Rogue Chitin Shell Pants (+3)" → { kok: 'Rogue Chitin Shell Pants', n: 3 }
+  function ktAyir(ad) {
+    const m = String(ad || '').replace(/\s*\[\d+\]$/, '').trim().match(/^(.*?)\s*\(\+(\d{1,2})\)$/);
+    return m ? { kok: m[1].trim(), n: +m[2] } : { kok: String(ad || '').trim(), n: 0 };
+  }
+  const ktKokNorm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  // --- Parmak izi ---
+  const ktCv = document.createElement('canvas'); ktCv.width = ktCv.height = KT_IZ;
+  const ktCx = ktCv.getContext('2d', { willReadFrequently: true });
+  function ktIz(src, x, y, w, h) {
+    ktCx.imageSmoothingEnabled = true; ktCx.imageSmoothingQuality = 'high';
+    ktCx.clearRect(0, 0, KT_IZ, KT_IZ); ktCx.drawImage(src, x, y, w, h, 0, 0, KT_IZ, KT_IZ);
+    const d = ktCx.getImageData(0, 0, KT_IZ, KT_IZ).data, f = new Uint8Array(KT_IZ * KT_IZ * 3);
+    for (let i = 0, j = 0; i < d.length; i += 4) { f[j++] = d[i]; f[j++] = d[i + 1]; f[j++] = d[i + 2]; }
+    return f;
+  }
+  // Kenardaki 1 piksel ve sol üstteki +N yazısının köşesi sayılmaz
+  function ktMesafe(a, b) {
+    let s = 0, n = 0;
+    for (let y = 1; y < KT_IZ - 1; y++) for (let x = 1; x < KT_IZ - 1; x++) {
+      if (y < 7 && x < 9) continue;
+      const i = (y * KT_IZ + x) * 3, r = a[i] - b[i], g = a[i + 1] - b[i + 1], c = a[i + 2] - b[i + 2];
+      s += r * r + g * g + c * c; n++;
+    }
+    return Math.sqrt(s / n / 3);
+  }
+  // Sitedeki item resmi (aynı siteden düz resim dosyası, sorgu sayılmaz) → parmak izi kuyruğu
+  function ktIzIste(ic) {
+    if (!ic || KT.ikon.has(ic) || KT.izSira.has(ic)) return;
+    KT.izSira.add(ic); ktIzCalis();
+  }
+  function ktIzCalis() {
+    while (KT.izCalis < 3 && KT.izSira.size) {
+      const ic = KT.izSira.values().next().value; KT.izSira.delete(ic); KT.izCalis++;
+      (async () => {
+        let o;
+        try {
+          const img = new Image(); img.src = '/assets/img/item/' + ic + '.jpg'; await img.decode();
+          o = { ic, f: ktIz(img, 0, 0, img.naturalWidth, img.naturalHeight), t: Date.now() };
+        } catch (e) { o = { ic, yok: 1, t: Date.now() }; }
+        KT.ikon.set(ic, o); ktYaz('ikon', o);
+        KT.izCalis--; ktIzCalis();
+        if (!KT.izCalis && !KT.izSira.size) { KT.izBekleyen.splice(0).forEach(f => f()); ktKutRender(); }
+      })();
+    }
+  }
+  const ktIzBekle = () => (!KT.izCalis && !KT.izSira.size ? Promise.resolve() : new Promise(r => KT.izBekleyen.push(r)));
+
+  // --- Kendiliğinden büyüme: liste() ile gelen her ilan sayfasındaki itemler kütüphaneye yazılır ---
+  const KT_IC = /itemicon_\w+?(?=\.(?:jpg|png|jpeg))/i;
+  function ktHasat(html) {
+    if (!html) return;
+    const t = String(html);
+    if (t.indexOf('data-usk-filter-kind="item"') < 0 && t.indexOf('uskItemChoices') < 0) return;
+    ktAc().then(() => {
+      try {
+        if (t.trim()[0] === '{') {                  // sitenin "hangi item?" seçim listesi
+          const j = JSON.parse(t);
+          (j.items || []).forEach(it => {
+            const id = String(it.id || it.item_id || it.num || ''), ad = String(it.name || it.label || '').trim();
+            const m = String(it.icon || '').match(KT_IC); if (!id || !ad || !m) return;
+            const e = KT.item.get(id); if (!e || e.ic !== m[0] || e.ad !== ad) ktItemKoy({ id, ic: m[0], ad, tip: e ? e.tip : '' });
+            ktIzIste(m[0]);
+          });
+          return;
+        }
+        new DOMParser().parseFromString(t, 'text/html').querySelectorAll('[data-usk-filter-kind="item"]').forEach(b => {
+          const id = b.getAttribute('data-filter-id'), ad = (b.getAttribute('data-filter-label') || b.textContent || '').trim();
+          const tr = b.closest('tr') || b.parentElement;
+          const tte = tr && tr.querySelector('[data-usk-item-tooltip]'), tt = tte ? tte.getAttribute('data-usk-item-tooltip') || '' : '';
+          const img = tr && tr.querySelector('img');
+          const m = String((img && img.getAttribute('src')) || '').match(KT_IC) || tt.match(KT_IC);
+          if (!id || !ad || !m) return;
+          const tm = tt.match(/usk-tt-type[^>]*>([^<]+)</), tip = tm ? tm[1].trim() : '';
+          const e = KT.item.get(id);
+          if (!e || e.ic !== m[0] || e.ad !== ad || (tip && e.tip !== tip)) ktItemKoy({ id, ic: m[0], ad, tip: tip || (e ? e.tip : '') });
+          ktIzIste(m[0]);
+        });
+      } catch (e) {}
+      ktKutRender();
+    });
+  }
+
+  // --- Kutuları bul: gri çerçevenin uzun yatay/dikey çizgileri ---
+  function ktKutular(d, W, H) {
+    const M = new Uint8Array(W * H);
+    for (let p = 0, i = 0; p < W * H; p++, i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), av = (r + g + b) / 3;
+      if (av >= 110 && av <= 240 && mx - mn <= 34) M[p] = 1;
+    }
+    const MIN = 14, yat = [], dik = new Map();
+    for (let y = 0; y < H; y++) {
+      let s = -1;
+      for (let x = 0; x <= W; x++) {
+        const v = x < W && M[y * W + x];
+        if (v && s < 0) s = x; else if (!v && s >= 0) { if (x - s >= MIN) yat.push([y, s, x - 1]); s = -1; }
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let s = -1;
+      for (let y = 0; y <= H; y++) {
+        const v = y < H && M[y * W + x];
+        if (v && s < 0) s = y; else if (!v && s >= 0) { if (y - s >= MIN) (dik.get(x) || dik.set(x, []).get(x)).push([s, y - 1]); s = -1; }
+      }
+    }
+    // [x0, x1] aralığında, [y0, y1] dikey aralığıyla en az L örtüşen dikey çizgi
+    const dikBul = (x0, x1, y0, y1, L, sagdan) => {
+      for (let k = 0; k <= x1 - x0; k++) {
+        const x = sagdan ? x1 - k : x0 + k, l = dik.get(x); if (!l) continue;
+        for (const [a, b] of l) if (Math.min(b, y1) - Math.max(a, y0) + 1 >= L) return x;
+      }
+      return null;
+    };
+    const yatVar = (y0, y1, x0, x1, L) => yat.some(([y, a, b]) => y >= y0 && y <= y1 && Math.min(b, x1) - Math.max(a, x0) + 1 >= L);
+    const aday = [];
+    for (const [y, a, b] of yat) {
+      const L = b - a + 1, tol = Math.max(4, Math.round(L * 0.2));
+      const sol = dikBul(a - tol, a + 2, y - 3, y + L + tol, L * 0.55, true); if (sol == null) continue;
+      const sag = dikBul(b - 2, b + tol, y - 3, y + L + tol, L * 0.55, false); if (sag == null) continue;
+      const s = sag - sol + 1; if (s < 20 || s > L * 1.6) continue;
+      if (!yatVar(y + s - 5, y + s + 3, sol, sag, s * 0.5)) continue;     // alt çizgi de olmalı
+      aday.push({ x: sol, y, s });
+    }
+    aday.sort((p, q) => p.y - q.y || p.x - q.x);
+    const kutu = [];
+    for (const c of aday) if (!kutu.some(k => Math.abs(k.x - c.x) <= Math.max(4, k.s * 0.2) && Math.abs(k.y - c.y) <= Math.max(4, k.s * 0.2))) kutu.push(c);
+    if (!kutu.length) return [];
+    const ss = kutu.map(k => k.s).sort((p, q) => p - q), med = ss[ss.length >> 1];
+    const iyi = kutu.filter(k => Math.abs(k.s - med) <= med * 0.2);
+    // Izgara: bulunan kutulardan adım (kutu + aralık) çıkarılır, aradaki kaçan kutular (içindeki resim çerçeveye
+    // değdiği için çizgisi kopuk olanlar) ızgaradan tamamlanır. Çerçeve izi olmayan yer kutu sayılmaz.
+    const adim = (ana, yan) => {
+      const v = [];
+      iyi.forEach(p => {
+        let en = null;
+        iyi.forEach(q => { const d = q[ana] - p[ana]; if (Math.abs(q[yan] - p[yan]) <= 4 && d >= med * 0.95 && d < med * 2 && (en == null || d < en)) en = d; });
+        if (en != null) v.push(en);
+      });
+      v.sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null;
+    };
+    const px = adim('x', 'y'), py = adim('y', 'x');
+    const izVar = (x, y) => {                                   // üst ya da alt kenarda, sol ya da sağ kenarda çerçeve pikseli
+      const bant = (x0, y0, w, h) => { let n = 0; for (let yy = Math.max(0, y0); yy < Math.min(H, y0 + h); yy++) for (let xx = Math.max(0, x0); xx < Math.min(W, x0 + w); xx++) n += M[yy * W + xx]; return n; };
+      const L = med - 8;
+      const yatay = Math.max(bant(x + 4, y - 1, L, 3), bant(x + 4, y + med - 2, L, 3));
+      const dikey = Math.max(bant(x - 1, y + 4, 3, L), bant(x + med - 2, y + 4, 3, L));
+      return yatay >= L * 0.6 && dikey >= L * 0.6;
+    };
+    const sonuc = iyi.map(k => ({ x: k.x, y: k.y, s: med }));
+    const eks = (dizi, adm, lim) => {                            // ızgara çizgileri (bulunanların aralığı + bir adım dışı)
+      if (!adm) return [...new Set(dizi)];
+      const a0 = Math.min(...dizi), a1 = Math.max(...dizi), out = [];
+      for (let v = a0 - adm; v <= a1 + adm; v += adm) if (v >= 0 && v + med <= lim) out.push(v);
+      return out;
+    };
+    if (px || py) {
+      const xs = eks(iyi.map(k => k.x), px, W), ys = eks(iyi.map(k => k.y), py, H);
+      for (const y of ys) for (const x of xs) {
+        if (sonuc.some(k => Math.abs(k.x - x) <= med * 0.25 && Math.abs(k.y - y) <= med * 0.25)) continue;
+        if (izVar(x, y)) sonuc.push({ x, y, s: med });
+      }
+    }
+    return sonuc.sort((p, q) => (Math.abs(p.y - q.y) > med / 2 ? p.y - q.y : p.x - q.x));
+  }
+  function ktBos(d, W, k) {
+    let s = 0, s2 = 0, n = 0;
+    const a = Math.round(k.s * 0.2), b = Math.round(k.s * 0.8);
+    for (let y = k.y + a; y < k.y + b; y++) for (let x = k.x + a; x < k.x + b; x++) {
+      const i = (y * W + x) * 4, v = (d[i] + d[i + 1] + d[i + 2]) / 3; s += v; s2 += v * v; n++;
+    }
+    if (!n) return true;
+    const ort = s / n, sd = Math.sqrt(Math.max(0, s2 / n - ort * ort));
+    return ort < 22 && sd < 10;
+  }
+
+  // --- +N okuma (renk + rakam) ---
+  // Yazı rengi gücü (0–1): mor = Upgrade, sarı = Rare, mavi = Magical. Yazının açık renkli dolgusu; koyu kenarı ve
+  // gri çerçeve sayılmaz.
+  const KT_GUC = {
+    mor: (r, g, b) => Math.max(0, Math.min(1, (Math.min(r, b) - g - 8) / 40)) * Math.min(1, Math.min(r, b) / 150),
+    sari: (r, g, b) => Math.max(0, Math.min(1, (Math.min(r, g) - b - 30) / 60)) * Math.min(1, Math.min(r, g) / 190),
+    mavi: (r, g, b) => Math.max(0, Math.min(1, (b - r - 40) / 50)) * Math.min(1, b / 170)
+  };
+  const KT_GW = 6, KT_GH = 8;   // rakam ızgarası; her göz 0–9 arası yoğunluk
+  // İlk rakam örnekleri (kullanıcının ekran görüntüsünden). Yanlış okunan / okunamayan rakam elle seçilince yenisi öğrenilir (KTA.rakam).
+  const KT_RAKAM0 = [
+    { k: '3', b: '455653211976000987012863012753000667111877445753' },
+    { k: '3', b: '456532221643111653135641135742011764123975689852' },
+    { k: '3', b: '445432222654110876001987468950223764001666001555' },
+    { k: '3', b: '678865322986110876245752245642001666111765456642' },
+    { k: '4', b: '006960059970088970584970885982667984001960000961' },
+    { k: '6', b: '069981495110798660994891990693891594693792099960' },
+    { k: '8', b: '134563353377474489277799276799463489343367024564' },
+    { k: '6', b: '024432365310788742996554994244784234464343034432' },
+    { k: '6', b: '023331355210588754797676694366584356264466034564' },
+    { k: '6', b: '023432365210787642996454994244884344475453046652' },
+    { k: '7', b: '234443111654024753148641159530368310567000444000' },
+    { k: '8', b: '267652795354894254486554486554894255684234165432' },
+    { k: '3', b: '448855229955229955448822337733227755227766448855' },
+    { k: '3', b: '446622446622336633336633116666116666669955669955' },
+    { k: '3', b: '335555116677227777559955448855226677115566335544' },
+    { k: '3', b: '666999444888444777666444555444444777333888555666' },
+    { k: '4', b: '001231027986079986587886999999247998002586000132' },
+    { k: '6', b: '003431069620399730598795596188497288079895004431' },
+    { k: '8', b: '244563454476476798278898367898454588343466023442' },
+    { k: '6', b: '023432146531268742389875487435377435266434156544' },
+    { k: '6', b: '365310588642698764796566685356575466365565135664' },
+    { k: '6', b: '266421488642698754797555796335586445266654046763' },
+    { k: '7', b: '112266114477117777229966339933448822556611554400' },
+    { k: '8', b: '678555986345887345678555777556975246865235344333' },
+    { k: '3', b: '558888227799227788227755115577115599115599225577' },
+    { k: '3', b: '777555777555444666444666555999555999666777666777' },
+    { k: '3', b: '667744557755337777779955889955448877337777337777' },
+    { k: '4', b: '058971279971489972678972999997578986247875004752' },
+    { k: '6', b: '049972279740499673599486499387289586048673003321' },
+    { k: '8', b: '356651456772467882489982467883456783344662233441' },
+    { k: '6', b: '246543567543788543899555899344778344556334234333' },
+    { k: '6', b: '256531577531797542897674785475675575465564244453' },
+    { k: '6', b: '145531377531587542697654796454586554466553145552' },
+    { k: '7', b: '446655336655337744559922778800775500663300551100' },
+    { k: '8', b: '678655788445789445579555789445888345777334555233' }
+  ];
+  // Kutu önce örneklerin alındığı boya (41 px) ölçeklenir: ekran çözünürlüğü / arayüz boyu farklı olsa da rakamlar aynı boyda olur
+  const KT_REF = 41;
+  const ktRefCv = document.createElement('canvas'); ktRefCv.width = ktRefCv.height = KT_REF;
+  const ktRefCx = ktRefCv.getContext('2d', { willReadFrequently: true });
+  function ktArti(cv, kutu) {
+    ktRefCx.imageSmoothingEnabled = true; ktRefCx.imageSmoothingQuality = 'high';
+    ktRefCx.clearRect(0, 0, KT_REF, KT_REF); ktRefCx.drawImage(cv, kutu.x, kutu.y, kutu.s, kutu.s, 0, 0, KT_REF, KT_REF);
+    const d = ktRefCx.getImageData(0, 0, KT_REF, KT_REF).data;
+    const w = Math.round(KT_REF * 0.62), h = Math.round(KT_REF * 0.34);   // sol üst köşe
+    const guc = {}, say = {};
+    for (const c in KT_GUC) {
+      const a = new Float32Array(w * h); let n = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * KT_REF + x) * 4, v = KT_GUC[c](d[i], d[i + 1], d[i + 2]); a[y * w + x] = v; if (v >= 0.35) n++;
+      }
+      guc[c] = a; say[c] = n;
+    }
+    let renk = null; for (const c in say) if (say[c] >= 6 && (!renk || say[c] > say[renk])) renk = c;
+    if (!renk) return { renk: null, n: 0, glif: [] };                     // renkli yazı yok: artısız item
+    const G = guc[renk], m = new Uint8Array(w * h);
+    for (let p = 0; p < w * h; p++) if (G[p] >= 0.35) m[p] = 1;
+    // bağlı parçalar (8 komşu)
+    const etik = new Uint8Array(w * h), par = [];
+    for (let p = 0; p < w * h; p++) {
+      if (!m[p] || etik[p]) continue;
+      const q = [p]; etik[p] = 1; const o = { x0: w, y0: h, x1: -1, y1: -1, n: 0 };
+      while (q.length) {
+        const c = q.pop(), cx = c % w, cy = (c - cx) / w;
+        o.n++; if (cx < o.x0) o.x0 = cx; if (cx > o.x1) o.x1 = cx; if (cy < o.y0) o.y0 = cy; if (cy > o.y1) o.y1 = cy;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const np = ny * w + nx; if (m[np] && !etik[np]) { etik[np] = 1; q.push(np); }
+        }
+      }
+      par.push(o);
+    }
+    let g = par.filter(o => o.n >= 3);
+    if (!g.length) return { renk, n: null, glif: [] };
+    // yazı satırı: en büyük parçayla dikeyde en az yarı yarıya örtüşenler
+    const bas = g.reduce((p, q) => (q.n > p.n ? q : p));
+    g = g.filter(o => Math.min(o.y1, bas.y1) - Math.max(o.y0, bas.y0) + 1 >= Math.min(o.y1 - o.y0 + 1, bas.y1 - bas.y0 + 1) * 0.5).sort((p, q) => p.x0 - q.x0);
+    // x'te iç içe parçaları birleştir (kopuk rakam)
+    const bir = [];
+    for (const o of g) {
+      const s = bir[bir.length - 1];
+      if (s && Math.min(s.x1, o.x1) - Math.max(s.x0, o.x0) + 1 >= Math.min(s.x1 - s.x0 + 1, o.x1 - o.x0 + 1) * 0.5) {
+        s.x0 = Math.min(s.x0, o.x0); s.x1 = Math.max(s.x1, o.x1); s.y0 = Math.min(s.y0, o.y0); s.y1 = Math.max(s.y1, o.y1); s.n += o.n;
+      } else bir.push(Object.assign({}, o));
+    }
+    // ilk parça "+" (rakamlardan kısa); rakamlar: en uzun rakamın en az %60'ı boyunda olanlar (kırıntılar sayılmaz)
+    if (bir.length < 2) return { renk, n: null, glif: [] };
+    const boy = Math.max(...bir.slice(1).map(o => o.y1 - o.y0 + 1));
+    const tam = [bir[0]].concat(bir.slice(1).filter(o => o.y1 - o.y0 + 1 >= boy * 0.6));
+    // Rakam izi: kutu çerçevesine göre 6×8 göz, her gözde ortalama yazı gücü (en güçlü göze göre 0–9)
+    const iz = o => {
+      const gw = o.x1 - o.x0 + 1, gh = o.y1 - o.y0 + 1, v = [];
+      for (let gy = 0; gy < KT_GH; gy++) for (let gx = 0; gx < KT_GW; gx++) {
+        const ax = o.x0 + gx * gw / KT_GW, bx = o.x0 + (gx + 1) * gw / KT_GW, ay = o.y0 + gy * gh / KT_GH, by = o.y0 + (gy + 1) * gh / KT_GH;
+        let s = 0, t = 0;
+        for (let y = Math.floor(ay); y < Math.ceil(by); y++) for (let x = Math.floor(ax); x < Math.ceil(bx); x++) {
+          const wx = Math.min(x + 1, bx) - Math.max(x, ax), wy = Math.min(y + 1, by) - Math.max(y, ay); if (wx <= 0 || wy <= 0) continue;
+          s += G[y * w + x] * wx * wy; t += wx * wy;
+        }
+        v.push(t ? s / t : 0);
+      }
+      const mx = Math.max(...v) || 1;
+      return { b: v.map(x => Math.round(x / mx * 9)).join(''), oran: gw / gh };
+    };
+    const glif = tam.slice(1).map(iz);                                     // ilk parça: "+"
+    const sablon = KTA.rakam.concat(KT_RAKAM0);
+    const uzak = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a.charCodeAt(i) - b.charCodeAt(i)); return s / 9; };
+    let yazi = '';
+    const skor = [];
+    for (const gl of glif) {
+      const en = {};                                                       // rakam → en yakın örneğin uzaklığı
+      sablon.forEach((t, ti) => {
+        if (t.b.length !== gl.b.length) return;
+        const dd = Math.max(0, uzak(t.b, gl.b) - (ti < KTA.rakam.length ? 1 : 0));   // senin düzelttiğin örnekler önceliklidir
+        if (en[t.k] == null || dd < en[t.k]) en[t.k] = dd;
+      });
+      const sira = Object.keys(en).sort((p, q) => en[p] - en[q]);
+      const e1 = sira[0], e2 = sira[1];
+      skor.push(e1 != null ? e1 + ':' + en[e1].toFixed(1) + (e2 != null ? ' ' + e2 + ':' + en[e2].toFixed(1) : '') : '-');
+      if (e1 != null && en[e1] <= KT_RAKAM_ESIK && (e2 == null || en[e2] - en[e1] >= KT_RAKAM_FARK)) yazi += e1;   // en yakın rakam açık ara önde
+      else return { renk, n: null, glif, skor };
+    }
+    const n = +yazi;
+    return { renk, n: n >= 1 && n <= 15 ? n : null, glif, skor };
+  }
+
+  // --- Eşleştirme ---
+  function ktEslestir(f) {
+    const L = [];
+    KT.ikon.forEach(o => { if (o.f) L.push([o, ktMesafe(f, o.f)]); });
+    if (!L.length) return { durum: 'yok', d0: null, ikonlar: [], diger: [] };
+    L.sort((p, q) => p[1] - q[1]);
+    const [b0, d0] = L[0];
+    const ayni = L.filter(([o, dd]) => dd <= d0 + 4 && ktMesafe(o.f, b0.f) <= 6).map(x => x[0]);
+    const diger = L.filter(([o]) => !ayni.includes(o));
+    const d1 = diger.length ? diger[0][1] : 999;
+    // Şüphe: yakın ama net değil. En yakın iki farklı resim neredeyse eşit uzaktaysa (ör. kütüphanede olmayan bir silah
+    // iki zırha da benziyorsa) seçenek sunmak yanıltır → tanınamadı (adını yaz).
+    const durum = d0 <= KT_GUVEN || (d0 <= KT_SINIR && d1 - d0 >= KT_ACIK_FARK) ? 'tamam'
+      : d0 <= KT_SUPHE && d1 - d0 >= KT_SUPHE_FARK ? 'suphe' : 'yok';
+    return { durum, d0, d1, ikonlar: ayni, diger: diger.slice(0, 8) };
+  }
+  // Bir resim grubunun aday adları (kök), +N rengine göre süzülür. Dönüş: [{ kok, ic }]
+  function ktAdlar(ikonlar, renk) {
+    const out = [], gor = new Set();
+    for (const o of ikonlar) {
+      if (o.kok) { const k = ktKokNorm(o.kok); if (!gor.has(k)) { gor.add(k); out.push({ kok: o.kok, ic: o.hedef || null, el: true }); } continue; }
+      const ids = KT.icItem.get(o.ic); if (!ids) continue;
+      let its = [...ids].map(i => KT.item.get(i)).filter(Boolean);
+      if (renk && KT_TUR[renk]) { const s = its.filter(x => KT_TUR[renk].test(x.tip || '')); if (s.length) its = s; }
+      its.forEach(x => { const k = ktAyir(x.ad).kok, kn = ktKokNorm(k); if (!gor.has(kn)) { gor.add(kn); out.push({ kok: k, ic: o.ic }); } });
+    }
+    return out;
+  }
+  const KT_ZIRH_IC = /^itemicon_2_(\d{4})_([1-5])0_0$/;
+  // Upgrade zırh kodunun son 3 hanesi: sitede görülenler 00N, 51N, 50N (ör. 246001003, 244001518, 286004507)
+  const ktZirhKod = n => (n < 10 ? ['00' + n, '51' + n, '50' + n] : ['010', '510', '500']);
+  const ktAdDuz = ad => String(ad).trim().replace(/\s*\(\+(\d+)\)/, ' (+$1)');
+
+  // Marj sorgusu (item başına 1 sorgu, aralarında KT_MARJ_ARA; aynı kod 2 dk önbellekte)
+  async function ktMarj(id) {
+    const c = KT.marj[id]; if (c && Date.now() - c.t < 120000) return c;
+    const bekle = KT_MARJ_ARA - (Date.now() - KT.sonMarj); if (bekle > 0) await sleep(bekle);
+    KT.sonMarj = Date.now();
+    const m = await marj(id);
+    return (KT.marj[id] = { t: Date.now(), rows: m.rows, name: m.name });
+  }
+  // Ad + artı + renk → kodlar. Önce kütüphane, sonra zırh kalıbı (Marj ile doğrulanır), sonra sitede ad araması.
+  async function ktKodlar(kok, n, renk, ic) {
+    const kn = ktKokNorm(kok);
+    const uy = x => { const a = ktAyir(x.ad); return ktKokNorm(a.kok) === kn && a.n === n; };
+    const bul = () => {
+      let its = [...KT.item.values()].filter(uy);
+      if (renk && KT_TUR[renk]) { const s = its.filter(x => KT_TUR[renk].test(x.tip || '')); if (s.length) its = s; }
+      return its;
+    };
+    let its = bul(); if (its.length) return its;
+    const z = ic && ic.match(KT_ZIRH_IC);
+    if (z && (renk === 'mor' || !renk) && n >= 1 && n <= 10) {
+      for (const c of ktZirhKod(n)) {
+        const id = '2' + z[1] + z[2] + c;
+        try { const r = await ktMarj(id); if (r.name && ktKokNorm(ktAyir(r.name).kok) === kn) ktItemKoy({ id, ic, ad: ktAdDuz(r.name), tip: 'Upgrade Item' }); } catch (e) {}
+      }
+      its = bul(); if (its.length) return its;
+    }
+    try { await itemBul(kok, n ? String(n) : ''); } catch (e) {}        // liste() → ktHasat kütüphaneye yazar
+    await new Promise(r => setTimeout(r, 50));
+    return bul();
+  }
+  // Ad bilinmeyen zırh resmi: kalıptan kod tahmini, Marj'dan gelen adla kök bulunur
+  async function ktZirhAd(ic, n, renk) {
+    const z = ic.match(KT_ZIRH_IC); if (!z || !(n >= 1 && n <= 10) || (renk && renk !== 'mor')) return null;
+    for (const c of ktZirhKod(n)) {
+      const id = '2' + z[1] + z[2] + c;
+      try { const r = await ktMarj(id); if (r.name) { ktItemKoy({ id, ic, ad: ktAdDuz(r.name), tip: 'Upgrade Item' }); return ktAyir(r.name).kok; } } catch (e) {}
+    }
+    return null;
+  }
+
+  // --- Ekran görüntüsünü çöz ---
+  async function ktCoz(img) {
+    if (KT.cozuluyor) return;
+    KT.cozuluyor = true;
+    const durum = $('uskKtDurum'), t0 = Date.now();
+    try {
+      durum.textContent = 'Resim inceleniyor...';
+      await ktAc();
+      if (!KT.ikon.has('itemicon_2_4600_10_0')) { durum.textContent = 'Zırh resimleri yükleniyor (ilk sefer)...'; ktZirhIste(); await ktIzBekle(); }
+      const W = img.width, H = img.height;
+      if (!W || !H) throw new Error('resim okunamadı');
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+      const d = cx.getImageData(0, 0, W, H).data;
+      let kutular = ktKutular(d, W, H);
+      if (!kutular.length) {
+        if (W / H > 0.75 && W / H < 1.33) kutular = [{ x: 0, y: 0, s: Math.min(W, H) }];
+        else throw new Error('Resimde item kutusu bulunamadı. Kutuların gri çerçeveleri görünecek şekilde kesip tekrar yapıştır.');
+      }
+      const kucuk = document.createElement('canvas'); kucuk.width = kucuk.height = 34; const kk = kucuk.getContext('2d');
+      const grup = new Map();
+      let bos = 0;
+      for (const k of kutular) {
+        if (ktBos(d, W, k)) { bos++; continue; }
+        const f = ktIz(cv, k.x, k.y, k.s, k.s), a = ktArti(cv, k), e = ktEslestir(f);
+        kk.clearRect(0, 0, 34, 34); kk.drawImage(cv, k.x, k.y, k.s, k.s, 0, 0, 34, 34);
+        const anahtar = (e.ikonlar[0] ? e.ikonlar[0].ic : 'x' + grup.size) + '|' + a.renk + '|' + a.n + '|' + e.durum;
+        const g = grup.get(anahtar);
+        if (g && e.durum !== 'yok') { g.adet++; continue; }
+        grup.set(anahtar + (g ? '|' + grup.size : ''), { f, arti: a, es: e, adet: 1, resim: kucuk.toDataURL(), renk: a.renk, n: a.n, durum: 'bekle', fiyat: [] });
+      }
+      KT.satirlar = [...grup.values()];
+      const tanSure = ((Date.now() - t0) / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+      KT.ozet = kutular.length + ' kutu' + (bos ? ' (' + bos + ' boş)' : '') + ' · tanıma ' + tanSure + ' sn';
+      // Ad belirleme
+      for (const s of KT.satirlar) ktAdBelirle(s);
+      ktRender();
+      // Zırh kalıbından adı bilinmeyenler + fiyatlar (sırayla)
+      for (const s of KT.satirlar) await ktSatirFiyat(s);
+      const top = ((Date.now() - t0) / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+      KT.ozet += ' · fiyatlar ' + top + ' sn';
+      ktRender();
+    } catch (e) {
+      durum.textContent = 'Hata: ' + e.message;
+    } finally { KT.cozuluyor = false; }
+  }
+  function ktAdBelirle(s) {
+    const e = s.es;
+    if (e.durum === 'yok') { s.durum = 'bilinmiyor'; return; }
+    const adlar = ktAdlar(e.ikonlar, s.renk);
+    s.adaylar = adlar;
+    if (e.durum === 'suphe') {
+      // en yakın birkaç farklı resmin adları da seçenek olarak
+      const ek = ktAdlar(e.diger.filter(([, dd]) => dd <= KT_SUPHE).map(x => x[0]), s.renk);
+      ek.forEach(a => { if (!s.adaylar.some(b => ktKokNorm(b.kok) === ktKokNorm(a.kok))) s.adaylar.push(a); });
+      s.adaylar = s.adaylar.slice(0, 4);
+      s.durum = s.adaylar.length ? 'suphe' : 'bilinmiyor';
+      return;
+    }
+    if (!adlar.length) {
+      const z = e.ikonlar.find(o => KT_ZIRH_IC.test(o.ic || ''));
+      s.durum = z ? 'zirh' : 'adsiz'; s.ic = z ? z.ic : (e.ikonlar[0] && e.ikonlar[0].ic); return;
+    }
+    if (adlar.length > 1) {
+      const ic0 = e.ikonlar[0].ic, tr = KTA.tercih[ic0];
+      const sec = tr && adlar.find(a => ktKokNorm(a.kok) === ktKokNorm(tr));
+      if (sec) { s.kok = sec.kok; s.ic = sec.ic; s.durum = 'ad'; return; }
+      s.durum = 'coklu'; return;
+    }
+    s.kok = adlar[0].kok; s.ic = adlar[0].ic || (e.ikonlar[0] && e.ikonlar[0].ic); s.durum = 'ad';
+  }
+  async function ktSatirFiyat(s) {
+    try {
+      if (s.n == null) { s.artiSor = true; ktRender(); return; }
+      if (s.durum === 'zirh') {
+        s.not = 'kod tahmin ediliyor'; ktRender();
+        const kok = await ktZirhAd(s.ic, s.n, s.renk);
+        s.not = '';
+        if (kok) { s.kok = kok; s.durum = 'ad'; } else { s.durum = 'adsiz'; ktRender(); return; }
+      }
+      if (s.durum !== 'ad') return;
+      s.not = 'fiyat geliyor'; ktRender();
+      const its = await ktKodlar(s.kok, s.n, s.renk, s.ic);
+      s.kodlar = its.map(x => ({ id: x.id, ad: x.ad }));
+      s.fiyat = [];
+      for (const x of s.kodlar.slice(0, 4)) {
+        try { const r = await ktMarj(x.id); s.fiyat.push({ id: x.id, ad: x.ad, rows: r.rows }); } catch (e) { s.fiyat.push({ id: x.id, ad: x.ad, hata: e.message }); }
+        ktRender();
+      }
+      // ilanı olan kod varsa sadece onlar
+      const dolu = s.fiyat.filter(p => p.rows && Object.keys(p.rows).some(k => p.rows[k].sell != null || p.rows[k].buy != null));
+      if (dolu.length) s.fiyat = dolu; else if (s.fiyat.length > 1) s.fiyat = s.fiyat.slice(0, 1);
+      s.not = s.kodlar.length ? '' : 'sitede bu artıyla ilan bulunamadı';
+    } catch (e) { s.not = 'Hata: ' + e.message; }
+    ktRender();
+  }
+
+  // --- Tablo ---
+  function ktRender() {
+    const tb = $('uskKtTablo'); if (!tb) return;
+    const kan = Object.keys(KANALLAR);
+    const sayi = KT.satirlar.reduce((p, s) => p + s.adet, 0);
+    const tanin = KT.satirlar.filter(s => s.durum === 'ad').reduce((p, s) => p + s.adet, 0);
+    const sor = KT.satirlar.filter(s => ['suphe', 'coklu', 'bilinmiyor', 'adsiz'].includes(s.durum) || s.artiSor).length;
+    $('uskKtDurum').innerHTML = KT.satirlar.length
+      ? '<span style="color:#86efac">' + sayi + ' item · ' + tanin + ' tanındı' + (sor ? '</span> · <span style="color:#fbbf24">' + sor + ' satırda senin cevabın gerekiyor' : '') + '</span>' +
+        (KT.ozet ? ' <span style="color:#6b7280">· ' + esc(KT.ozet) + '</span>' : '')
+      : '';
+    if (!KT.satirlar.length) { tb.innerHTML = ''; return; }
+    const th = 'text-align:right;padding:3px 5px;color:#9ca3af;border-bottom:1px solid #4c1d95;font-weight:600';
+    let h = '<tr><th style="' + th + ';text-align:left"></th><th style="' + th + ';text-align:left">Item</th>' +
+      kan.map(k => '<th style="' + th + '">' + k.replace('ATLAS', 'Atlas ') + (k === 'ATLAS3' ? '<br><span style="color:#93c5fd;font-weight:400">Sell / Buy</span>' : '') + '</th>').join('') +
+      '<th style="' + th + ';text-align:left">En ucuz satış</th></tr>';
+    const td = 'padding:3px 5px;border-bottom:1px solid #2e1065;vertical-align:middle';
+    const artiSec = (s, i) => '<select data-ktarti="' + i + '" style="background:#0b1220;color:' + (KT_RENK_CSS[s.renk] || '#e5e7eb') + ';border:1px solid #4b5563;border-radius:4px;font:inherit;padding:0 2px">' +
+      (s.n == null ? '<option value="">+?</option>' : '') +
+      Array.from({ length: 11 }, (_, n) => '<option value="' + n + '"' + (s.n === n ? ' selected' : '') + '>' + (n ? '+' + n : '–') + '</option>').join('') + '</select>';
+    KT.satirlar.forEach((s, i) => {
+      const resim = '<td style="' + td + ';width:36px"><img src="' + s.resim + '" style="width:34px;height:34px;display:block;border-radius:3px"></td>';
+      const adet = s.adet > 1 ? ' <span style="color:#9ca3af">×' + s.adet + '</span>' : '';
+      const tur = s.renk ? ' <span style="color:' + KT_RENK_CSS[s.renk] + '">' + KT_RENK_AD[s.renk] + '</span>' : '';
+      if (s.durum === 'ad' && !s.artiSor) {
+        const fiyatlar = s.fiyat.length ? s.fiyat : [{ id: '', ad: s.kok + (s.n ? ' (+' + s.n + ')' : ''), rows: null }];
+        fiyatlar.forEach((p, j) => {
+          let enU = null;
+          const hc = kan.map(k => {
+            const r = p.rows && p.rows[k];
+            if (r && r.sell != null && (!enU || r.sell < enU.p)) enU = { p: r.sell, k };
+            return '<td style="' + td + ';text-align:right;white-space:nowrap">' + (r && r.sell != null ? '<b>' + fmt(r.sell) + '</b>' : '<span style="color:#4b5563">–</span>') +
+              '<br><span style="color:#93c5fd">' + (r && r.buy != null ? fmt(r.buy) : '<span style="color:#4b5563">–</span>') + '</span></td>';
+          }).join('');
+          const kod = s.fiyat.length > 1 && p.id ? ' <span style="color:#6b7280">[' + p.id.slice(-3) + ']</span>' : '';
+          const not = j === 0 && s.not ? '<br><span style="color:#9ca3af">' + esc(s.not) + '</span>' : '';
+          h += '<tr>' + (j === 0 ? resim : '<td style="' + td + '"></td>') + '<td style="' + td + '">' + esc(s.kok) + ' ' + artiSec(s, i) + tur + adet + kod + not + '</td>' + hc +
+            '<td style="' + td + ';color:#fdba74;font-weight:600;white-space:nowrap">' + (enU ? kisa(enU.k) + ' ' + fmt(enU.p) : (p.rows ? '<span style="color:#6b7280">ilan yok</span>' : '')) + '</td></tr>';
+        });
+        return;
+      }
+      let ic = '';
+      if (s.artiSor) ic = 'Artıyı okuyamadım, seç: ' + artiSec(s, i) + (s.kok ? ' (' + esc(s.kok) + ')' : '');
+      else if (s.durum === 'suphe' || s.durum === 'coklu') {
+        ic = (s.durum === 'coklu' ? 'Bu resmi birden fazla item kullanıyor, hangisi? ' : 'Emin değilim, hangisi? ') +
+          s.adaylar.map((a, j) => '<button data-ktsec="' + i + '|' + j + '" style="' + btn + ';background:#6d28d9;padding:1px 7px;margin:1px">' + esc(a.kok) + '</button>').join('') +
+          '<button data-ktyok="' + i + '" style="' + btn + ';background:#4b5563;padding:1px 7px;margin:1px">Hiçbiri</button>';
+      } else if (s.durum === 'zirh') ic = '<span style="color:#9ca3af">' + esc(s.not || 'zırh kodu tahmin ediliyor') + '</span>';
+      else {
+        ic = (s.durum === 'adsiz' ? 'Resim tanıdık ama adı kütüphanede yok.' : 'Tanınamadı.') + ' Adını yaz: ' +
+          '<input data-ktad="' + i + '" placeholder="ör. dagger, mace, iron bow" style="width:150px;background:#0b1220;color:#e5e7eb;border:1px solid #4b5563;border-radius:4px;padding:1px 5px">' +
+          '<button data-ktogret="' + i + '" style="' + btn + ';background:#6d28d9;padding:1px 7px;margin-left:3px">Öğret</button>' + (s.not ? ' <span style="color:#9ca3af">' + esc(s.not) + '</span>' : '');
+      }
+      h += '<tr style="background:#1f1430">' + resim + '<td style="' + td + '">' + (s.n != null && !s.artiSor ? artiSec(s, i) + tur : tur) + adet + '</td><td colspan="' + (kan.length + 1) + '" style="' + td + '">' + ic + '</td></tr>';
+    });
+    tb.innerHTML = h;
+  }
+  function ktKutRender() {
+    const el = $('uskKtKut'); if (!el) return;
+    let ad = 0; KT.ikon.forEach(o => { if (o.f) ad++; });
+    const t = KT.tarama;
+    el.innerHTML = '📚 Resim kütüphanesi: <b>' + ad.toLocaleString('tr-TR') + '</b> resim · <b>' + KT.item.size.toLocaleString('tr-TR') + '</b> item' +
+      (t ? ' · <span style="color:#c4b5fd">kuruluyor ' + t.i + '/' + t.n + (t.hata ? ' (' + esc(t.hata) + ')' : '') + '</span>'
+        : KTA.taramaT ? ' · son kurulum ' + new Date(KTA.taramaT).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : ' · <span style="color:#fbbf24">henüz kurulmadı (yaklaşık 5 dk, bir kere)</span>');
+    const b = $('uskKtTaraBtn');
+    b.textContent = t ? 'Durdur' : KTA.taramaT ? 'Kütüphaneyi güncelle' : 'Kütüphaneyi kur';
+    b.style.background = t ? '#dc2626' : '#6d28d9';
+  }
+  // Zırh resimleri kalıptan (düz resim dosyaları, siteye sorgu değil). Kütüphane hiç kurulmadan da zırhlar tanınsın diye
+  // ilk yapıştırmada da istenir.
+  function ktZirhIste() { KT_ZIRH_SET.forEach(a => { for (let p = 1; p <= 5; p++) ktIzIste('itemicon_2_' + a + '00_' + p + '0_0'); }); }
+  async function ktTara() {
+    if (KT.tarama) { KT.tarama.dur = true; return; }
+    const T = KT.tarama = { dur: false, i: 0, n: KT_KELIME.length * 2 };
+    ktKutRender();
+    await ktAc();
+    ktZirhIste();
+    for (const k of KT_KELIME) {
+      for (const mt of [0, 1]) {
+        if (T.dur) break;
+        const bekle = KT_TARA_ARA - (Date.now() - sonSorgu); if (bekle > 0) await sleep(bekle);
+        if (T.dur) break;
+        try { await liste({ searchValue: k, merchantType: mt, serverType: FAMILY_TYPE, limitType: 192 }); T.hata = ''; }
+        catch (e) { T.hata = e.message; }
+        T.i++; ktKutRender();
+      }
+      if (T.dur) break;
+    }
+    await ktIzBekle();
+    if (!T.dur) { KTA.taramaT = Date.now(); ktKaydet(); }
+    KT.tarama = null; ktKutRender();
+  }
+  // Seçilen / öğretilen ad: bu ekran görüntüsündeki resim de kütüphaneye takma ad olarak yazılır (bir daha sorulmaz)
+  function ktTakmaAd(s, kok, hedef) {
+    const o = { ic: 'el_' + Date.now() + '_' + Math.floor(Math.random() * 1e4), f: s.f, kok, hedef: hedef || null, t: Date.now() };
+    KT.ikon.set(o.ic, o); ktYaz('ikon', o);
+  }
+  async function ktResimAl(blob) {
+    if (!blob) return;
+    let img;
+    try { img = await createImageBitmap(blob); } catch (e) { $('uskKtDurum').textContent = 'Resim okunamadı.'; return; }
+    const url = URL.createObjectURL(blob);
+    $('uskKtYapistir').innerHTML = '<img src="' + url + '" style="max-height:80px;max-width:100%;display:block;border-radius:4px">' +
+      '<span style="color:#9ca3af">Yeni resim için tekrar Ctrl+V</span>';
+    ktCoz(img);
+  }
+  $('uskKutuBtn').onclick = () => {
+    const g = $('uskKutu'); g.style.display = g.style.display === 'none' ? '' : 'none';
+    if (g.style.display === '') { ktAc().then(ktKutRender); ktKutRender(); }
+  };
+  $('uskKtTaraBtn').onclick = () => { ktTara(); };
+  $('uskKtTemizle').onclick = () => {
+    KT.satirlar = []; KT.ozet = ''; ktRender();
+    $('uskKtYapistir').textContent = KT_YAPISTIR_YAZI;
+  };
+  const KT_YAPISTIR_YAZI = $('uskKtYapistir').textContent;
+  $('uskKtYapistir').onclick = () => $('uskKtDosya').click();
+  $('uskKtDosya').onchange = () => { const f = $('uskKtDosya').files[0]; if (f) ktResimAl(f); $('uskKtDosya').value = ''; };
+  $('uskKtYapistir').addEventListener('dragover', e => { e.preventDefault(); });
+  $('uskKtYapistir').addEventListener('drop', e => {
+    e.preventDefault();
+    const f = [...(e.dataTransfer.files || [])].find(x => /^image\//.test(x.type)); if (f) ktResimAl(f);
+  });
+  // Ctrl+V: bölüm açıkken sayfanın neresinde olursa olsun (resim varsa)
+  document.addEventListener('paste', e => {
+    if ($('uskKutu').style.display === 'none') return;
+    const it = [...((e.clipboardData && e.clipboardData.items) || [])].find(x => x.kind === 'file' && /^image\//.test(x.type));
+    if (!it) return;
+    e.preventDefault(); ktResimAl(it.getAsFile());
+  });
+  $('uskKtTakip').onclick = () => {
+    const yeni = [];
+    KT.satirlar.forEach(s => (s.fiyat || []).forEach(p => { if (p.id && !WATCH.some(([w]) => w === p.id) && !yeni.some(([w]) => w === p.id)) yeni.push([p.id, p.ad]); }));
+    if (!yeni.length) { $('uskKtDurum').textContent = 'Eklenecek yeni item yok (hepsi zaten takip listesinde ya da fiyatı bulunamadı).'; return; }
+    WATCH.push(...yeni); kaydetListe(); render();
+    $('uskKtDurum').textContent = 'Takip listesine eklendi: ' + yeni.map(x => x[1]).join(', ');
+  };
+  $('uskKtTablo').addEventListener('change', e => {
+    const a = e.target.getAttribute && e.target.getAttribute('data-ktarti'); if (a == null || e.target.value === '') return;
+    const s = KT.satirlar[+a]; if (!s) return;
+    const n = +e.target.value;
+    // Yanlış/okunamayan rakamı öğren (aynı sayıda rakam parçası varsa)
+    const yazi = n ? String(n) : '';
+    if (s.arti && s.arti.glif && s.arti.glif.length === yazi.length && s.n !== n) {
+      s.arti.glif.forEach((g, j) => { if (!KTA.rakam.some(t => t.k === yazi[j] && t.b === g.b)) KTA.rakam.unshift({ k: yazi[j], b: g.b }); });
+      KTA.rakam = KTA.rakam.slice(0, 80); ktKaydet();
+    }
+    s.n = n; s.artiSor = false; s.fiyat = [];
+    if (s.durum === 'ad' || s.durum === 'zirh') ktSatirFiyat(s); else ktRender();
+  });
+  $('uskKtTablo').addEventListener('click', e => {
+    const t = e.target; if (!t.getAttribute) return;
+    const sec = t.getAttribute('data-ktsec'), yok = t.getAttribute('data-ktyok'), og = t.getAttribute('data-ktogret');
+    if (sec) {
+      const [i, j] = sec.split('|').map(Number), s = KT.satirlar[i], a = s && s.adaylar[j]; if (!a) return;
+      if (s.durum === 'coklu' && s.es.ikonlar[0]) { KTA.tercih[s.es.ikonlar[0].ic] = a.kok; ktKaydet(); }
+      else ktTakmaAd(s, a.kok, a.ic);
+      s.kok = a.kok; s.ic = a.ic || (s.es.ikonlar[0] && s.es.ikonlar[0].ic); s.durum = 'ad'; ktSatirFiyat(s);
+    } else if (yok) {
+      const s = KT.satirlar[+yok]; if (s) { s.durum = 'bilinmiyor'; ktRender(); }
+    } else if (og) ktOgret(+og);
+  });
+  $('uskKtTablo').addEventListener('keydown', e => { const a = e.target.getAttribute && e.target.getAttribute('data-ktad'); if (a != null && e.key === 'Enter') ktOgret(+a); });
+  async function ktOgret(i) {
+    const s = KT.satirlar[i]; if (!s) return;
+    const inp = $('uskKtTablo').querySelector('[data-ktad="' + i + '"]'); const ad = inp ? inp.value.trim() : '';
+    if (!ad) return;
+    s.not = 'aranıyor...'; ktRender();
+    try {
+      let r = await alarmItemBul(ad, s.n ? String(s.n) : '');      // kısmi ad + yazım hatası desteği (4.18, 4.22)
+      if (!r.length && s.n) r = await alarmItemBul(ad, '');
+      if (!r.length) { s.not = '"' + ad + '" bulunamadı'; ktRender(); return; }
+      const kok = ktAyir(r[0][1]).kok;
+      if (r.length > 1 && !r.yakin) {
+        const kokler = [...new Set(r.map(x => ktAyir(x[1]).kok))];
+        if (kokler.length > 1) { s.adaylar = kokler.slice(0, 4).map(k => ({ kok: k, ic: null })); s.durum = 'suphe'; s.not = ''; ktRender(); return; }
+      }
+      const it = KT.item.get(r[0][0]);
+      ktTakmaAd(s, kok, it ? it.ic : null);
+      s.kok = kok; s.ic = it ? it.ic : null; s.durum = 'ad'; s.not = '';
+      ktSatirFiyat(s);
+    } catch (e) { s.not = 'Hata: ' + e.message; ktRender(); }
+  }
+
   // ---------------- Döngü ----------------
   async function dongu(token) {
     while (running && token === timerToken) {
@@ -2443,7 +3208,7 @@
 
   ayarGoster(); tgGoster(); render(); renderGecmis(); pzRender(); renderAlarm(); if (PZ.oto) pzOtoKur();
   tgKomutKur();
-  window.__uskTakip = { start, stop, state, show: () => { box.style.display = ''; } };
+  window.__uskTakip = { start, stop, state, show: () => { box.style.display = ''; }, kt: { KT, ktKutular, ktArti, ktEslestir, ktIz, ktCoz, ktAc, ktHasat, ktIzIste, ktIzBekle, ktTara } };
   // Sayfa yenilendiyse ve önceden çalışıyorduysa kaldığı yerden devam et
   const onceki = ls.get(K_DURUM, null);
   if (TM && onceki && onceki.running) { idx = onceki.idx || 0; start(); }

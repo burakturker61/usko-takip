@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.20
+// @version      4.21
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.20';
+  const SURUM = '4.21';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -2314,6 +2314,19 @@
   $('uskYeniSurum').onclick = () => window.open(GUNCEL_URL, '_blank');
   $('uskBaslikEk').title = 'Sürüm ' + SURUM;
   setTimeout(surumKontrol, 15000); setInterval(surumKontrol, 3600000);
+  // 4.21: Bu sürümle açılan sekme, sürümünü yazar. Eski sürümle açık kalmış diğer sekmeler (4.21 ve sonrası) bunu görünce
+  // kendini yeniler; böylece Telegram dinleyicisini ya da takibi eski kodla tutan bir sekme kalmaz.
+  const K_SURUM_TAB = 'uskTakipSurumTab';
+  let eskiYenileniyor = false;
+  const eskiSekmeKontrol = v => {
+    if (!v || !surumBuyuk(v, SURUM) || eskiYenileniyor) return false;
+    eskiYenileniyor = true;
+    $('uskDurum').textContent = 'Yeni sürüm (' + v + ') başka sekmede açıldı, bu sekme yenileniyor...';
+    setTimeout(() => location.reload(), 1500 + Math.random() * 2000);
+    return true;
+  };
+  window.addEventListener('storage', e => { if (e.key === K_SURUM_TAB) eskiSekmeKontrol((ls.get(K_SURUM_TAB, {}) || {}).v); });
+  ls.set(K_SURUM_TAB, { v: SURUM, t: Date.now() });   // açılışta sadece yazılır (yenilenince de eski kalıyorsa döngüye girmesin)
 
   ayarGoster(); tgGoster(); render(); renderGecmis(); pzRender(); renderAlarm(); if (PZ.oto) pzOtoKur();
   tgKomutKur();

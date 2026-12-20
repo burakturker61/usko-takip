@@ -2344,7 +2344,7 @@
   const KT_IZ = 16;                          // parmak izi boyu (16×16 RGB)
   const KT_GUVEN = 30;                       // bu mesafenin altı: kesin
   const KT_SINIR = 44, KT_ACIK_FARK = 10;    // bu mesafenin altında ve en yakın başka resim en az bu kadar uzaksa: kesin
-  const KT_SUPHE = 46;                       // bunun altı: "emin değil" (sorulur), üstü: tanınamadı
+  const KT_SUPHE = 46, KT_SUPHE_FARK = 4;                       // bunun altı: "emin değil" (sorulur), üstü: tanınamadı
   const KT_RAKAM_ESIK = 9, KT_RAKAM_FARK = 2;   // rakam okuma: en yakın örneğe uzaklık sınırı ve ikinci rakamla en az fark
   const KT_MARJ_ARA = 1000;                  // fiyat sorguları arası (ms)
   const KT_TARA_ARA = 3000;                  // kütüphane taramasında ilan sorguları arası (ms)
@@ -2734,7 +2734,10 @@
     const ayni = L.filter(([o, dd]) => dd <= d0 + 4 && ktMesafe(o.f, b0.f) <= 6).map(x => x[0]);
     const diger = L.filter(([o]) => !ayni.includes(o));
     const d1 = diger.length ? diger[0][1] : 999;
-    const durum = d0 <= KT_GUVEN || (d0 <= KT_SINIR && d1 - d0 >= KT_ACIK_FARK) ? 'tamam' : d0 <= KT_SUPHE ? 'suphe' : 'yok';
+    // Şüphe: yakın ama net değil. En yakın iki farklı resim neredeyse eşit uzaktaysa (ör. kütüphanede olmayan bir silah
+    // iki zırha da benziyorsa) seçenek sunmak yanıltır → tanınamadı (adını yaz).
+    const durum = d0 <= KT_GUVEN || (d0 <= KT_SINIR && d1 - d0 >= KT_ACIK_FARK) ? 'tamam'
+      : d0 <= KT_SUPHE && d1 - d0 >= KT_SUPHE_FARK ? 'suphe' : 'yok';
     return { durum, d0, d1, ikonlar: ayni, diger: diger.slice(0, 8) };
   }
   // Bir resim grubunun aday adları (kök), +N rengine göre süzülür. Dönüş: [{ kok, ic }]

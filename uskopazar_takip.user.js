@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.25
+// @version      4.26
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.25';
+  const SURUM = '4.26';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -270,6 +270,7 @@
     '<button id="uskGecmisBtn" style="' + btn + ';background:#7c3aed">Geçmiş</button>' +
     '<button id="uskPazarimBtn" style="' + btn + ';background:#b45309" title="Kendi karakterinin Sell/Buy pazarını göster">Pazarım</button>' +
     '<button id="uskKutuBtn" style="' + btn + ';background:#7e22ce" title="Kutudan fiyat: oyundaki kutunun ekran görüntüsünü yapıştır, itemleri tanıyıp fiyatlarını getirir">📷 Kutu</button>' +
+    '<button id="uskFiyatBtn" style="' + btn + ';background:#1d4ed8" title="Item fiyatı ara: adın bir kısmını yaz, her Atlas serverinde en düşük Sell ve en yüksek Buy fiyatını gösterir">🔍</button>' +
     '<button id="uskAlarmBtn" style="' + btn + ';background:#0f766e" title="Buy / Sell alarmı: belirlediğin fiyata alan ya da satan çıkınca haber verir">🔔</button>' +
     '<button id="uskBasla" style="' + btn + ';background:#16a34a">Başlat</button>' +
     '<button id="uskYeniSurum" style="' + btn + ';background:#db2777;display:none" title="Yeni sürüm var. Tıklayınca Tampermonkey güncelleme sayfası açılır, Güncelle\'ye bas">🔄</button>' +
@@ -347,6 +348,14 @@
     '<div id="uskAlSonuc" style="margin-top:4px;color:#9ca3af"></div>' +
     '<table id="uskAlTablo" style="width:100%;border-collapse:collapse;margin-top:4px;color:#e5e7eb;font:inherit"></table>' +
     '<div style="margin-top:4px;color:#6b7280"><b style="color:#2dd4bf">Buy</b>: elindeki itemi satmak için; Buy pazarında hedef ve üstüne alan çıkınca (%5 → hedefin %5 altına kadar da). <b style="color:#fb7185">Sell</b>: aradığın itemi almak için; Sell pazarında hedef ve altına satan çıkınca (%5 → hedefin %5 üstüne kadar da). Seçili kanallara bakılır, 0,0 lokasyonlu ilanlar sayılmaz. Takip listesinde olmayan itemler de turda kontrol edilir. Takip çalışırken (Başlat) çalışır. Telegram\'dan: /alarmbuy iron bow +7 100m · /alarmsell iron bow +7 100m %5</div></div>' +
+    '<div id="uskFiyat" style="display:none;padding:6px 10px;border-top:1px solid #1d4ed8;border-bottom:1px solid #1d4ed8;background:#0a1430">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="margin-right:4px">🔍 Item fiyatı</b>' +
+    '<input id="uskFaAd" placeholder="Item adı ya da parçası (ör. iron bow +7, mirage +8) veya kodu" style="flex:1;min-width:180px;background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:4px 6px">' +
+    '<input id="uskFaArti" placeholder="+" type="number" min="0" max="10" title="Artı seviyesi (istersen adın yanına +7 diye de yazabilirsin)" style="width:44px;background:#0b1220;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:4px 6px">' +
+    '<button id="uskFaAra" style="' + btn + ';background:#1d4ed8">Ara</button></div>' +
+    '<div id="uskFaSonuc" style="margin-top:6px;color:#9ca3af">Adın bir kısmı yeter (yazım hatası olsa da en yakın itemi bulur). Artıyı yazmazsan tüm artılar listelenir, birini seçersin.</div>' +
+    '<div id="uskFaTablo" style="margin-top:4px"></div>' +
+    '<div style="margin-top:4px;color:#6b7280">4 Atlas serverine bakılır (seçili kanallardan bağımsız), 0,0 lokasyonlu ilanlar sayılmaz. Her arama siteye 3 sorgu atar (fiyat özeti + Sell + Buy ilanları), ad aramak gerekirse 2 sorgu daha; aynı item 1 dk içinde tekrar aranırsa ilanlar tekrar sorulmaz. Telegram\'dan: /fiyat iron bow +7</div></div>' +
     '<div id="uskKutu" style="display:none;padding:6px 10px;border-top:1px solid #7e22ce;border-bottom:1px solid #7e22ce;background:#160b20">' +
     '<div style="display:flex;gap:8px;align-items:center"><b style="white-space:nowrap">📷 Kutudan fiyat</b>' +
     '<div id="uskKtYapistir" tabindex="0" style="flex:1;border:2px dashed #7e22ce;border-radius:8px;padding:6px 8px;color:#c4b5fd;cursor:pointer;outline:none">' +
@@ -375,7 +384,7 @@
   let kucuk = ls.get(K_KUCUK, false) === true;
   function kucukUygula() {
     $('uskIcerik').style.display = kucuk ? 'none' : '';
-    ['uskBaslikEk', 'uskTgBtn', 'uskGecmisBtn', 'uskPazarimBtn', 'uskKutuBtn', 'uskAlarmBtn'].forEach(i => { $(i).style.display = kucuk ? 'none' : ''; });
+    ['uskBaslikEk', 'uskTgBtn', 'uskGecmisBtn', 'uskPazarimBtn', 'uskKutuBtn', 'uskFiyatBtn', 'uskAlarmBtn'].forEach(i => { $(i).style.display = kucuk ? 'none' : ''; });
     $('uskMiniOzet').style.display = kucuk ? '' : 'none';
     box.style.width = kucuk ? 'auto' : '640px';
     box.style.overflow = kucuk ? 'hidden' : 'auto';
@@ -2049,7 +2058,8 @@
     '/alarmbuy iron bow +7 100m: Buy pazarında 100m ve üstüne alan çıkınca (satmak için); %5 eklersen 95m ve üstü.\n' +
     '/alarmsell iron bow +7 100m: Sell pazarında 100m ve altına satan çıkınca (almak için); %5 eklersen 105m ve altı.\n' +
     'Adın bir kısmı yeter. /alarm: liste, /alarmsil 1: sil.\n' +
-    'Grupta: /bot Ad (ör. /bot caraxes). Grupta başka botlar olduğu için sadece /bot, /alarmbuy, /alarmsell, /alarm, /alarmsil, /saat ile yazılanlara cevap veririm.\n\n' +
+    '/fiyat iron bow +7: her Atlas serverinde en düşük Sell ve en yüksek Buy (satıcı/alıcı @ lok). Adın bir kısmı yeter.\n' +
+    'Grupta: /bot Ad (ör. /bot caraxes). Grupta başka botlar olduğu için sadece /bot, /fiyat, /alarmbuy, /alarmsell, /alarm, /alarmsil, /saat ile yazılanlara cevap veririm.\n\n' +
     'Not: Sadece bilgisayarda uskopazar sekmesi açıkken cevap verebilirim. Aynı arama 1 dk içinde tekrar yapılırsa siteye sormam.';
   const TGK_KOMUTLAR = [
     { command: 'bot', description: 'Kullanıcının pazarı: /bot Ad (boş: kendi pazarım)' },
@@ -2059,6 +2069,7 @@
     { command: 'alarmsell', description: 'Almak için: /alarmsell item +7 100m [%5] → 100m ve altı sell' },
     { command: 'alarm', description: 'Alarm listesi' },
     { command: 'alarmsil', description: 'Alarm sil: /alarmsil 1' },
+    { command: 'fiyat', description: 'Item fiyatı: /fiyat iron bow +7 → serverlere göre en düşük sell / en yüksek buy' },
     { command: 'saat', description: 'Sitenin kanal başına son veri saati' },
     { command: 'yardim', description: 'Nasıl kullanılır' }];
 
@@ -2095,6 +2106,8 @@
       else if (['alarmbuy', 'alarmsell'].includes(kk)) cevap = await tgkAlarm(kk.slice(5), parca.slice(1));
       else if (['alarmsil', 'alarmkaldir', 'alarmkaldır'].includes(kk)) cevap = tgkAlarmSil(parca.slice(1));
       else if (kk === 'saat') cevap = tgkSaat();
+      else if (kk === 'fiyat') cevap = await tgkFiyat(parca.slice(1));
+      else if (/^fiyat_\d{6,}$/.test(kk)) cevap = await tgkFiyat([kk.slice(6)]);        // listeden dokunulan /fiyat_168410007
       else if (['yardim', 'yardım'].includes(kk) || (['start', 'help'].includes(kk) && (ozel || bize))) cevap = tgkYardim();
       else if (!ozel && !bize && !listede()) return null;            // grupta başka botun komutu olabilir
       else if (kmt) ad = kmt;                                         // /caraxes → "caraxes" araması
@@ -3077,6 +3090,208 @@
       s.kok = kok; s.ic = it ? it.ic : null; s.durum = 'ad'; s.not = '';
       ktSatirFiyat(s);
     } catch (e) { s.not = 'Hata: ' + e.message; ktRender(); }
+  }
+
+  // ---------------- 4.26: Item fiyat arama ----------------
+  // Item adı (ya da parçası, kodu) yazılır → her Atlas serverinde en düşük Sell ve en yüksek Buy (0,0 lokasyon hariç), satıcı/alıcı @ lok.
+  // Item bulma alarm ile aynı (kısmi ad, kısaltma, yazım hatası; önce takip listesi/alarmlar, sorgusuz). Fiyat: Marj (token yok) +
+  // Sell ve Buy ilanları (tüm Atlas, 2 sorgu), ipucu/Pazarım sorgularıyla aynı sırada, son ilan sorgusundan ≥2,5 sn sonra.
+  const FA_TAZE_MS = 60000;                 // aynı itemin ilanları bu süre içinde tekrar sorulmaz
+  const FA_LIMIT = { 0: 96, 1: 48 };         // ilanlar(): Sell 96 (artan), Buy 48 (azalan)
+  const FA = { son: null, calisiyor: false };
+  // "iron bow +7", "iron bow (+7)", "iron bow 7+" → { ad, arti }
+  function faAyir(metin, arti) {
+    let ad = String(metin || '').trim(); arti = String(arti == null ? '' : arti).trim();
+    const m = ad.match(/^(.*?)\s*\(?\+\s*(\d{1,2})\)?\s*(\[\d+\])?$/) || ad.match(/^(.*?)\s+(\d{1,2})\+$/);
+    if (m && m[1].trim()) { ad = m[1].trim(); if (!arti) arti = m[2]; }
+    return { ad, arti };
+  }
+  // Bir itemin 4 servere göre fiyatları. tazeZorla: önbelleği kullanma (Yenile)
+  function faGetir(id, tazeZorla) {
+    const is = tipKuyruk.then(async () => {
+      let m = null;
+      try { m = await marj(id); } catch (e) {}
+      const al = async mt => {
+        const c = ILAN[id + '|' + mt];
+        if (!tazeZorla && c && Date.now() - c.t <= FA_TAZE_MS) return c;
+        const bekle = 2500 - (Date.now() - sonSorgu); if (bekle > 0) await sleep(bekle);
+        return (ILAN[id + '|' + mt] = { t: Date.now(), list: await ilanlar(id, mt, true) });
+      };
+      const sc = await al(0), bc = await al(1);
+      return faHesapla(id, m, sc, bc);
+    });
+    tipKuyruk = is.catch(() => {});
+    return is;
+  }
+  function faHesapla(id, m, sc, bc) {
+    const sl = sc.list, bl = bc.list;
+    const kes = { 0: sl.length >= FA_LIMIT[0], 1: bl.length >= FA_LIMIT[1] };   // liste sınırı doldu: bazı serverler görünmeyebilir
+    const satir = {};
+    for (const k of Object.keys(KANALLAR)) {
+      const o = { sell: null, buy: null, sn: 0, bn: 0, s0: null, b0: null };
+      sl.filter(x => x.ch === k).forEach(x => {
+        if (x.sifir) { if (o.s0 == null || x.price < o.s0) o.s0 = x.price; return; }
+        o.sn++; if (!o.sell || x.price < o.sell.price) o.sell = x;
+      });
+      bl.filter(x => x.ch === k).forEach(x => {
+        if (x.sifir) { if (o.b0 == null || x.price > o.b0) o.b0 = x.price; return; }
+        o.bn++; if (!o.buy || x.price > o.buy.price) o.buy = x;
+      });
+      const mr = m && m.rows[k];
+      // Liste sınırı dolduysa ve bu serverde ilan görünmediyse Marj özetindeki fiyat yaklaşık olarak gösterilir
+      if (!o.sell && kes[0] && mr && mr.sell) o.msell = mr.sell;
+      if (!o.buy && kes[1] && mr && mr.buy) o.mbuy = mr.buy;
+      satir[k] = o;
+    }
+    const ks = Object.keys(KANALLAR);
+    const enSell = ks.map(k => satir[k].sell).filter(Boolean).sort((a, b) => a.price - b.price)[0] || null;
+    const enBuy = ks.map(k => satir[k].buy).filter(Boolean).sort((a, b) => b.price - a.price)[0] || null;
+    return { id, ad: m && m.name ? m.name : null, satir, enSell, enBuy, t: Math.min(sc.t, bc.t) };
+  }
+  // Ad → item listesi (alarm ile aynı arama). Dönüş: alarmItemBul sonucu
+  async function faBul(metin, arti) {
+    const a = faAyir(metin, arti);
+    if (!a.ad) return { hata: 'Item adını ya da kodunu yaz.' };
+    const r = await alarmItemBul(a.ad, a.arti);
+    return { r, ad: a.ad, arti: a.arti };
+  }
+  function faHucre(o, mt) {
+    const x = mt ? o.buy : o.sell, renk = mt ? '#60a5fa' : '#fca5a5';
+    const sifir = mt ? o.b0 : o.s0, n = mt ? o.bn : o.sn, mz = mt ? o.mbuy : o.msell;
+    if (!x) {
+      if (mz) return '<td style="padding:3px 6px;color:#9ca3af" title="İlan listesi sınırı doldu, bu serverin ilanları gelmedi; sitenin fiyat özetindeki değer (0,0 ilan dahil olabilir)">≈ ' + fmt(mz) + ' <small>(özet)</small></td><td></td>';
+      return '<td style="padding:3px 6px;color:#6b7280">' + (sifir != null ? 'yok <small>(sadece 0,0 ilan)</small>' : 'yok') + '</td><td></td>';
+    }
+    const not0 = sifir != null && (mt ? sifir > x.price : sifir < x.price)
+      ? ' title="Daha ' + (mt ? 'yüksek' : 'ucuz') + ' 0,0 lokasyonlu ilan var: ' + fmt(sifir) + ' (sayılmadı)"' : '';
+    return '<td style="padding:3px 6px;white-space:nowrap"' + not0 + '><b style="color:' + renk + '">' + fmt(x.price) + '</b>' +
+      (mt ? ' <small style="color:#9ca3af">→ ' + fmt(net(x.price)) + '</small>' : '') + (not0 ? ' <small style="color:#fbbf24">*</small>' : '') + '</td>' +
+      '<td style="padding:3px 6px;color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px" title="' + esc(x.user) + ' @ ' + x.loc + '">' +
+      esc(x.user) + ' @ <b style="color:#e5e7eb">' + x.loc + '</b>' + (n > 1 ? ' <small>(' + n + ' ilan)</small>' : '') + '</td>';
+  }
+  function faRender() {
+    const d = FA.son, el = $('uskFaTablo');
+    if (!d) { el.innerHTML = ''; return; }
+    const th = 'padding:3px 6px;text-align:left;color:#9ca3af;font-weight:400;border-bottom:1px solid #1e3a8a';
+    let h = '<div style="margin-bottom:4px"><b style="font-size:13px">' + esc(d.nm) + '</b> <span style="color:#6b7280">(' + d.id + ')</span>' +
+      ' <span style="color:#6b7280">· ' + saat(d.t) + '</span>' +
+      ' <a href="#" data-fa="yenile" style="color:#93c5fd;margin-left:6px">Yenile</a>' +
+      (WATCH.some(([w]) => w === d.id) ? ' <span style="color:#6b7280;margin-left:6px">takip listesinde</span>' : ' <a href="#" data-fa="takip" style="color:#fbbf24;margin-left:6px">Takibe ekle</a>') +
+      ' <a href="#" data-fa="alarm" style="color:#5eead4;margin-left:6px">🔔 Alarm kur</a></div>';
+    h += '<table style="width:100%;border-collapse:collapse;color:#e5e7eb;font:inherit;table-layout:auto"><tr>' +
+      '<th style="' + th + '">Server</th><th style="' + th + '">En düşük Sell</th><th style="' + th + '">Satıcı @ lok</th>' +
+      '<th style="' + th + '">En yüksek Buy <small>→ vergi sonrası</small></th><th style="' + th + '">Alıcı @ lok</th></tr>';
+    for (const k of Object.keys(KANALLAR)) {
+      const o = d.satir[k];
+      const enS = d.enSell && o.sell === d.enSell, enB = d.enBuy && o.buy === d.enBuy;
+      const eski = svEski(k);
+      h += '<tr style="border-bottom:1px solid #111c3a' + (enS || enB ? ';background:#0f1f45' : '') + '">' +
+        '<td style="padding:3px 6px;white-space:nowrap"><b>' + uzun(k) + '</b>' + (eski ? ' <span style="color:#f87171" title="' + esc(svUyariMetin(k)) + '">⚠</span>' : '') +
+        (enS ? ' <span title="En ucuz Sell bu serverde" style="color:#4ade80">▼</span>' : '') + (enB ? ' <span title="En yüksek Buy bu serverde" style="color:#60a5fa">▲</span>' : '') + '</td>' +
+        faHucre(o, 0) + faHucre(o, 1) + '</tr>';
+    }
+    h += '</table>';
+    const s = d.enSell, b = d.enBuy;
+    const ozet = [];
+    if (s) ozet.push('<span style="color:#4ade80">▼ En ucuz Sell:</span> <b>' + fmt(s.price) + '</b> ' + uzun(s.ch) + ' — ' + esc(s.user) + ' @ ' + s.loc);
+    if (b) ozet.push('<span style="color:#60a5fa">▲ En yüksek Buy:</span> <b>' + fmt(b.price) + '</b> ' + uzun(b.ch) + ' (vergi sonrası ' + fmt(net(b.price)) + ') — ' + esc(b.user) + ' @ ' + b.loc);
+    if (s && b) {
+      const fark = net(b.price) - s.price;
+      ozet.push(fark >= 1 ? '<span style="color:#4ade80">🟢 Al-sat yapılabilir: vergi sonrası +' + fmt(fark) + ' (' + fmtY(fark / s.price * 100) + ')' + (s.ch !== b.ch ? ', kanal değiştirerek' : '') + '</span>'
+        : '<span style="color:#9ca3af">Al-sat farkı (vergi sonrası): ' + fmt(fark) + '</span>');
+    }
+    if (!s && !b) ozet.push('<span style="color:#fbbf24">Atlas serverlerinde şu an geçerli ilan yok.</span>');
+    h += '<div style="margin-top:4px;line-height:1.6">' + ozet.join('<br>') + '</div>';
+    if (Object.keys(KANALLAR).some(k => { const o = d.satir[k]; return (o.sell && o.s0 != null && o.s0 < o.sell.price) || (o.buy && o.b0 != null && o.b0 > o.buy.price); }))
+      h += '<div style="color:#6b7280;margin-top:2px"><span style="color:#fbbf24">*</span> O serverde daha iyi fiyatlı 0,0 lokasyonlu ilan var, sayılmadı (üstüne gel).</div>';
+    el.innerHTML = h;
+  }
+  $('uskFaTablo').addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('[data-fa]'); if (!a || !FA.son) return;
+    e.preventDefault();
+    const d = FA.son, ne = a.getAttribute('data-fa');
+    if (ne === 'yenile') faGoster(d.id, d.nm, true);
+    else if (ne === 'takip') { if (!WATCH.some(([w]) => w === d.id)) { WATCH.push([d.id, d.nm]); kaydetListe(); render(); } faRender(); }
+    else if (ne === 'alarm') {
+      $('uskAlarm').style.display = ''; renderAlarm();
+      $('uskAlAd').value = d.id; $('uskAlArti').value = '';
+      $('uskAlSonuc').textContent = d.nm + ' — fiyatı yazıp Alarm kur\'a bas (kod girildi).';
+      $('uskAlFiyat').focus();
+    }
+  });
+  async function faGoster(id, nm, tazeZorla) {
+    const sonuc = $('uskFaSonuc');
+    sonuc.textContent = (nm || id) + ': fiyatlar alınıyor…';
+    try {
+      const d = await faGetir(id, tazeZorla);
+      itemAdKaydet(id, d.ad || nm); itemAdSakla();
+      FA.son = Object.assign(d, { nm: nm || d.ad || id });
+      sonuc.textContent = '';
+      faRender();
+    } catch (e) { sonuc.textContent = 'Fiyatlar alınamadı: ' + e.message; }
+  }
+  async function faAraPanel() {
+    if (FA.calisiyor) return;
+    const sonuc = $('uskFaSonuc');
+    FA.calisiyor = true; $('uskFaAra').disabled = true;
+    sonuc.onclick = null; sonuc.textContent = 'Aranıyor...';
+    try {
+      const b = await faBul($('uskFaAd').value, $('uskFaArti').value);
+      if (b.hata) { sonuc.textContent = b.hata; return; }
+      const r = b.r, yaz = b.ad + (b.arti ? ' +' + b.arti : '');
+      if (!r.length) { sonuc.textContent = '"' + yaz + '" bulunamadı, benzer bir item de çıkmadı. Item şu an pazarda hiç yoksa adla bulunamaz, kodla ara.'; return; }
+      if (r.length > 1 && !yakinTek(r)) {
+        sonuc.innerHTML = (r.yakin ? '"' + esc(yaz) + '" bulunamadı. Bunlardan biri mi? ' : 'Birden fazla item var, hangisi? ') +
+          r.map(([iid, nm]) => '<a href="#" data-fa-sec="' + iid + '" data-fa-ad="' + esc(nm) + '" style="color:#93c5fd">' + esc(nm) + '</a>').join(' · ');
+        sonuc.onclick = e => {
+          const iid = e.target && e.target.getAttribute('data-fa-sec'); if (!iid) return; e.preventDefault();
+          sonuc.onclick = null; faGoster(iid, e.target.getAttribute('data-fa-ad'));
+        };
+        return;
+      }
+      await faGoster(r[0][0], r[0][1]);
+      if (r.yakin) sonuc.textContent = '✏️ "' + yaz + '" bulunamadı, en yakın item gösteriliyor: ' + r[0][1];
+    } catch (e) { sonuc.textContent = 'Hata: ' + e.message; }
+    finally { FA.calisiyor = false; $('uskFaAra').disabled = false; }
+  }
+  $('uskFaAra').onclick = faAraPanel;
+  ['uskFaAd', 'uskFaArti'].forEach(i => $(i).addEventListener('keydown', e => { if (e.key === 'Enter') faAraPanel(); }));
+  $('uskFiyatBtn').onclick = () => {
+    const g = $('uskFiyat'); g.style.display = g.style.display === 'none' ? '' : 'none';
+    if (g.style.display === '') $('uskFaAd').focus();
+  };
+  // Telegram: /fiyat iron bow +7
+  function faTgMetin(d) {
+    const sat = x => fmt(x.price) + ' — ' + x.user + ' @ ' + x.loc;
+    let t = '🔍 ' + d.nm + ' — Atlas fiyatları (0,0 hariç)\n';
+    for (const k of Object.keys(KANALLAR)) {
+      const o = d.satir[k];
+      t += '\n' + uzun(k) + (svEski(k) ? ' ⚠️ veri ' + svSure(svDk(k)) + ' eski' : '') + '\n' +
+        '  Sell: ' + (o.sell ? sat(o.sell) + (o.sn > 1 ? ' (' + o.sn + ' ilan)' : '') : o.msell ? '≈ ' + fmt(o.msell) + ' (özet)' : o.s0 != null ? 'yok (sadece 0,0 ilan)' : 'yok') + '\n' +
+        '  Buy: ' + (o.buy ? sat(o.buy) + ' (vergi sonrası ' + fmt(net(o.buy.price)) + ')' : o.mbuy ? '≈ ' + fmt(o.mbuy) + ' (özet)' : o.b0 != null ? 'yok (sadece 0,0 ilan)' : 'yok');
+    }
+    const s = d.enSell, b = d.enBuy;
+    t += '\n';
+    if (s) t += '\n🟢 En ucuz Sell: ' + uzun(s.ch) + ' ' + sat(s);
+    if (b) t += '\n🔵 En yüksek Buy: ' + uzun(b.ch) + ' ' + sat(b) + ' (vergi sonrası ' + fmt(net(b.price)) + ')';
+    if (s && b) { const f = net(b.price) - s.price; t += f >= 1 ? '\n💰 Al-sat: vergi sonrası +' + fmt(f) + ' (' + fmtY(f / s.price * 100) + ')' + (s.ch !== b.ch ? ', kanal değiştirerek' : '') : ''; }
+    if (!s && !b) t += '\nAtlas serverlerinde şu an geçerli ilan yok.';
+    return t + '\n\n' + saat(d.t);
+  }
+  async function tgkFiyat(arg) {
+    if (!arg.length) return 'Kullanım: /fiyat iron bow +7\nAdın bir kısmı yeter (ör. /fiyat mirage +8). Kodla da olur: /fiyat 168410007';
+    let b;
+    try { b = await faBul(arg.join(' '), ''); } catch (e) { return '⚠️ Item aranamadı: ' + e.message; }
+    if (b.hata) return b.hata;
+    const r = b.r, yaz = b.ad + (b.arti ? ' +' + b.arti : '');
+    if (!r.length) return '🔎 "' + yaz + '" bulunamadı, benzer bir item de çıkmadı. Item şu an pazarda hiç yoksa adla bulunamaz, kodla dene: /fiyat 168410007';
+    if (r.length > 1 && !yakinTek(r)) return (r.yakin ? '🔎 "' + yaz + '" bulunamadı. Bunlardan biri mi? Dokun:\n' : '🔎 Birden fazla item var, dokun:\n') +
+      r.map(([i, n]) => n + ' — /fiyat_' + i).join('\n');
+    try {
+      const d = await faGetir(r[0][0]);
+      d.nm = r[0][1];
+      return (r.yakin ? '✏️ "' + yaz + '" bulunamadı, en yakın item: ' + r[0][1] + '\n\n' : '') + faTgMetin(d);
+    } catch (e) { return '⚠️ Fiyatlar alınamadı: ' + e.message; }
   }
 
   // ---------------- Döngü ----------------

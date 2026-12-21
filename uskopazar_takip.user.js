@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.26
+// @version      4.27
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.26';
+  const SURUM = '4.27';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -427,7 +427,7 @@
     const satir = (x, vurgu) => '<div style="white-space:nowrap;' + (x.sifir ? 'color:#6b7280;' : '') +
       (vurgu ? 'font-weight:700;' + (x.sifir ? '' : 'color:#fde68a;') : '') + '">' +
       (vurgu ? '▶ ' : '<span style="visibility:hidden">▶ </span>') + fmt(x.price) + ' <span style="color:#60a5fa">' + kisa(x.ch) + '</span> — ' +
-      esc(x.user) + ' @ <b>' + x.loc + '</b>' + (x.sifir ? ' (0,0 – sayılmaz)' : '') + '</div>';
+      esc(x.user) + (x.adet > 1 ? ' <b style="color:#fbbf24">×' + x.adet + '</b>' : '') + ' @ <b>' + x.loc + '</b>' + (x.sifir ? ' (0,0 – sayılmaz)' : '') + '</div>';
     let h = '<div style="margin-bottom:4px"><b>' + esc(ad) + '</b> <span style="color:#9ca3af">— ' + (mt ? 'Buy pazarı (alıcılar)' : 'Sell pazarı (satıcılar)') + '</span></div>';
     const dogru = s.ver && s.ver.anahtar === ayarAnahtar() && s.vb ? (mt ? s.vb.bb : s.vb.bs) : null;
     const c = ILAN[key], simdi = Date.now();
@@ -436,7 +436,11 @@
     let cek = false, saatT = c ? c.t : null;
     if (c && (taze || !dogru)) {
       const list = c.list.filter(x => AYAR.kanallar.includes(x.ch))
-        .filter((x, i, a) => a.findIndex(y => y.user === x.user && y.price === x.price && y.ch === x.ch && y.loc === x.loc) === i)   // sitenin tekrar eden satırları
+        .reduce((a, x) => {   // 4.27: aynı kişinin aynı fiyattaki birden fazla ilanı tek satır, adetiyle (eskiden adet kayboluyordu)
+          const g = a.find(y => y.user === x.user && y.price === x.price && y.ch === x.ch && y.loc === x.loc);
+          if (g) g.adet++; else a.push(Object.assign({}, x, { adet: 1 }));
+          return a;
+        }, [])
         .sort((p, q) => (mt ? q.price - p.price : p.price - q.price));
       const goster = list.filter((x, i) => i < 5 || esler(x)).slice(0, 8);
       const eslesme = list.some(esler);
@@ -1354,15 +1358,24 @@
   let pzCalisiyor = false;
   const pzKaydet = () => ls.set(K_PAZARIM, PZ);
   const adNorm = s => String(s || '').trim().toLowerCase();
+  // 4.27: aynı item + aynı fiyat + aynı kanal tek satırda gösterilir, adet ile (ilk görüldüğü sırada)
+  function pzGrupla(items) {
+    const m = new Map();
+    items.forEach(it => { const k = it.id + '|' + it.price + '|' + it.ch, g = m.get(k);
+      if (g) g.adet++; else m.set(k, Object.assign({}, it, { adet: 1 })); });
+    return [...m.values()];
+  }
+  const pzAdet = n => (n > 1 ? ' <b style="color:#fbbf24">×' + n + '</b>' : '');
 
-  // Liste HTML'indeki pazar satırları (satıcı/alıcı adıyla). Sitenin tekrar eden satırları tek sayılır.
+  // Liste HTML'indeki pazar satırları (satıcı/alıcı adıyla). 4.27: aynı itemden aynı fiyata birden fazla
+  // konulmuşsa her biri ayrı sayılır (eskiden tek sayılıyordu: pazarda 2 tane olan item 1 görünüyordu).
   // out.ham: sitenin döndürdüğü ham satır sayısı (limit dolduysa liste eksik olabilir)
   function pzSatirlar(html) {
     // Geçerli cevapta (sonuç boş olsa da) ilan tablosu bulunur. Tablo yoksa site hata/uyarı sayfası döndürmüştür:
     // "kimse yok" sanılmasın diye hata verilir (4.9)
     if (!/<table/i.test(html)) throw new Error('site beklenmedik cevap verdi (' + String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) + ')');
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const out = [], gorulen = new Set(); let ham = 0;
+    const out = []; let ham = 0;
     doc.querySelectorAll('tr').forEach(tr => {
       const ib = tr.querySelector('[data-usk-filter-kind="item"]'); if (!ib) return;
       ham++;
@@ -1374,8 +1387,6 @@
       const ch = ((tds[4] && tds[4].textContent) || '').toUpperCase().replace(/\s+/g, '');
       const it = { user, id: ib.getAttribute('data-filter-id') || '', ad: ib.textContent.trim(), price, ch,
         loc: loc ? (+loc.dataset.x) + ',' + (+loc.dataset.z) : '-' };
-      const k = user + '|' + it.id + '|' + it.price + '|' + it.ch;
-      if (gorulen.has(k)) return; gorulen.add(k);
       out.push(it);
     });
     out.ham = ham;
@@ -1514,7 +1525,7 @@
         chs.filter(svEski).map(k => '<div style="margin-top:3px;color:#f87171;font-weight:700">⚠️ ' + svUyariMetin(k).replace('fiyatları', 'pazar listesi') + '</div>').join('');
       let h = '<tr style="color:#9ca3af;text-align:left"><th style="padding:3px 0">Item</th><th style="text-align:right">' + (sell ? 'Satış fiyatın' : 'Alış fiyatın') + '</th>' +
         '<th style="text-align:right">' + (sell ? 'Vergi sonrası' : '') + '</th><th style="padding-left:12px">Piyasa (takip listesinden)</th></tr>';
-      s.items.forEach(i => {
+      pzGrupla(s.items).forEach(i => {
         // Takip listesindeki itemse, tablodaki (0,0 ayıklanmış) en ucuz Sell / en yüksek Buy ile kıyasla (ek sorgu yok)
         let pi = '<span style="color:#6b7280">takip listesinde değil</span>';
         const st = state[i.id];
@@ -1532,7 +1543,7 @@
               : '<span style="color:#f87171">en yüksek ' + fmt(r[en].buy) + kk(en) + ' — senden ' + fmt(r[en].buy - i.price) + ' yüksek</span>';
           }
         }
-        h += '<tr style="border-top:1px solid #3b2a10"><td style="padding:3px 0">' + esc(i.ad) + kk(i.ch) + '</td>' +
+        h += '<tr style="border-top:1px solid #3b2a10"><td style="padding:3px 0">' + esc(i.ad) + pzAdet(i.adet) + kk(i.ch) + '</td>' +
           '<td style="text-align:right;font-weight:700">' + fmt(i.price) + '</td>' +
           '<td style="text-align:right;color:#9ca3af">' + (sell ? fmt(net(i.price)) : '') + '</td>' +
           '<td style="padding-left:12px">' + pi + '</td></tr>';
@@ -1628,12 +1639,12 @@
       '<tr style="color:#9ca3af;text-align:left"><th style="padding:2px 6px;font-weight:400">' + chs.map(uzun).join(', ') + ' @ ' + esc(locs.join(' / ')) + '</th>' +
       '<th style="text-align:right;font-weight:400">' + (sell ? 'Satış fiyatı' : 'Alış fiyatı') + '</th><th style="text-align:right;font-weight:400">' + (sell ? 'Vergi sonrası' : '') + '</th>' +
       '<th style="padding-left:12px;font-weight:400">Piyasa (takip listesinden)</th></tr>';
-    s.items.forEach(x => {
+    pzGrupla(s.items).forEach(x => {
       const p = pzPiyasa(x, sell);
       const pi = !p ? '<span style="color:#6b7280">' + (state[x.id] ? (sell ? 'sell ilanı yok' : 'buy ilanı yok') : 'takip listesinde değil') + '</span>'
         : !p.geride ? '<span style="color:#4ade80">✓ ' + (sell ? 'en ucuz' : 'en yüksek alıcı') + '</span>'
         : '<span style="color:#f87171">' + (sell ? 'en ucuz ' : 'en yüksek ') + fmt(p.fiyat) + kk(p.ch) + ' — ' + fmt(p.fark) + (sell ? ' daha ucuz' : ' daha yüksek') + '</span>';
-      h += '<tr style="border-top:1px solid #3b2a10"><td style="padding:2px 6px">' + esc(x.ad) + kk(x.ch) + '</td>' +
+      h += '<tr style="border-top:1px solid #3b2a10"><td style="padding:2px 6px">' + esc(x.ad) + pzAdet(x.adet) + kk(x.ch) + '</td>' +
         '<td style="text-align:right;font-weight:700">' + fmt(x.price) + '</td>' +
         '<td style="text-align:right;color:#9ca3af">' + (sell ? fmt(net(x.price)) : '') + '</td>' +
         '<td style="padding-left:12px">' + pi + '</td></tr>';
@@ -1832,9 +1843,9 @@
       const chs = chs0, locs = [...new Set(r.items.map(i => i.loc))];
       o += '\n' + (sell ? '🟢 SELL' : '🔵 BUY') + ' pazar açık · ' + chs.map(uzun).join(', ') + ' @ ' + locs.join(' / ') +
         '\n' + r.items.length + ' item · toplam ' + fmt(top) + (sell ? ' (vergi sonrası ' + fmt(net(top)) + ')' : '') + '\n';
-      r.items.forEach(i => {
+      pzGrupla(r.items).forEach(i => {
         const p = pzPiyasa(i, sell);
-        o += '\n• ' + i.ad + (chs.length > 1 ? ' ' + kisa(i.ch) : '') + ' — ' + fmt(i.price) +
+        o += '\n• ' + i.ad + (i.adet > 1 ? ' ×' + i.adet : '') + (chs.length > 1 ? ' ' + kisa(i.ch) : '') + ' — ' + fmt(i.price) +
           (!p ? '' : p.geride
             ? ' ⚠️ ' + (sell ? 'en ucuz ' : 'en yüksek ') + fmt(p.fiyat) + ' ' + kisa(p.ch) + ' (' + fmt(p.fark) + (sell ? ' daha ucuz)' : ' daha yüksek)')
             : sell ? ' ✓ en ucuz' : ' ✓ en yüksek alıcı');

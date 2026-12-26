@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.27
+// @version      4.28
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.27';
+  const SURUM = '4.28';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -115,6 +115,10 @@
   const fmtY = p => (p == null ? '-' : (p < 0 ? '−%' : '%') + Math.abs(p).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
   const kisa = k => (k ? 'A' + k.replace('ATLAS', '') : '');          // ATLAS3 -> A3
   const uzun = k => (k ? 'Atlas ' + k.replace('ATLAS', '') : '');     // ATLAS3 -> Atlas 3
+  // 4.28: ana tablo ve fırsat kutuları item adına göre A→Z gösterilir (+7, +8, +10 sayı sırasıyla). Sadece görünüm:
+  // WATCH'ın kendisi ve kontrol sırası (idx) değişmez, yeni eklenen item yine turun sonunda kontrol edilir.
+  const adSirasi = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+  const siraliListe = () => WATCH.slice().sort((a, b) => adSirasi.compare(String(a[1]).trim(), String(b[1]).trim()));
   const kaydetListe = () => ls.set(K_LISTE, WATCH);
   const kaydetFiyat = () => ls.set(K_FIYAT, state);
   const kaydetAyar = () => ls.set(K_AYAR, AYAR);
@@ -594,7 +598,8 @@
       : ' <span style="color:#60a5fa;font-size:11px">' + kisa(k) + '</span>');
     svRender();
     let h = '<tr style="color:#9ca3af;text-align:right"><th style="text-align:left;padding:4px 10px">Item</th><th>Sell min</th><th>Buy max</th><th>Net (−%' + (VERGI * 100) + ')</th><th>Fark</th><th>Kâr %</th><th>Saat</th><th></th></tr>';
-    for (const [id, ad] of WATCH) {
+    const sirali = siraliListe();
+    for (const [id, ad] of sirali) {
       const s = state[id] || {};
       const g = gosterilen(s);
       const fark = (g.sell != null && g.buy != null) ? net(g.buy) - g.sell : null;
@@ -614,9 +619,9 @@
     }
     $('uskTablo').innerHTML = h;
     tipKontrol();
-    const f = WATCH.filter(([id]) => state[id] && state[id].tur === 'firsat' && state[id].detay);
-    const dl = WATCH.filter(([id]) => state[id] && state[id].tur === 'dusuk' && state[id].detay);
-    const sv = WATCH.filter(([id]) => state[id] && state[id].tur === 'server' && state[id].detay);
+    const f = sirali.filter(([id]) => state[id] && state[id].tur === 'firsat' && state[id].detay);
+    const dl = sirali.filter(([id]) => state[id] && state[id].tur === 'dusuk' && state[id].detay);
+    const sv = sirali.filter(([id]) => state[id] && state[id].tur === 'server' && state[id].detay);
     const al = alarmAcik();
     renderAlarm();
     // Küçükken başlıkta kısa özet: kaç fırsat açık

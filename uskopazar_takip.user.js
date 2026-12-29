@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         USKO Pazar Atlas Fırsat Takibi
 // @namespace    burak-uskopazar
-// @version      4.28
+// @version      4.29
 // @description  Takip listesindeki itemlerde seçilen Atlas kanallarında Sell < Buy (vergi sonrası) fırsatını turlarla kontrol eder
 // @match        https://www.uskopazar.com/*
 // @match        https://uskopazar.com/*
@@ -58,7 +58,7 @@
   // ===========================================
 
   const BASE = 'https://www.uskopazar.com';
-  const SURUM = '4.28';
+  const SURUM = '4.29';
   // Güncelleme adresi (4.14): Tampermonkey buradan kendisi günceller; panel de yeni sürüm varsa düğme gösterir
   const GUNCEL_URL = 'https://raw.githubusercontent.com/burakturker61/usko-takip/main/uskopazar_takip.user.js';
   const TM = typeof GM_info !== 'undefined';        // Tampermonkey ile mi çalışıyor
@@ -196,15 +196,33 @@
   const SV_SAYFA_TAZE_MS = 3 * 60000;               // açık sayfa bu kadar süre "yeni açılmış" sayılır
   const SV_SARI_DK = 15, SV_KIRMIZI_DK = 30;      // site normalde 0–4 dk'da bir günceller
   let SONVERI = ls.get(K_SONVERI, {});              // { ATLAS3: ms, ..., _t: okunma zamanı }
-  function sonVeriAyikla(root) {
+  // 4.29: Site saati bazen Türkiye saati, bazen UTC yazıyor (29.12'de UTC idi). Hangisi olduğu sitenin kendi
+  // "N dk önce" yazısından anlaşılır: iki yorumdan bu yazıya uyanı seçilir, gelecekteki saat kabul edilmez.
+  // ref: yazının üretildiği an (gizli çerçeve: şimdi; açık sayfa: sayfanın açıldığı an). Seçim SONVERI._utc'de saklanır.
+  function svZamanSec(m, rel, ref) {
+    const tY = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();    // bilgisayar saati (Türkiye)
+    const tU = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);              // UTC
+    if (tY === tU) return tY;
+    const ad = [tY, tU].filter(t => t <= Date.now() + 120000);
+    if (ad.length === 1) return ad[0];
+    let bek = null;
+    if (rel) { const n = +rel[1], b = rel[2].toLowerCase();
+      bek = b === 'sn' ? ref - n * 1000 : b === 'dk' ? ref - n * 60000 : b === 'saat' ? ref - (n + 0.5) * 3600000 : ref - (n + 0.5) * 86400000;
+      if (b === 'sn' || b === 'dk') SONVERI._utc = Math.abs(tU - bek) < Math.abs(tY - bek); }
+    if (bek == null) return SONVERI._utc ? tU : tY;
+    return Math.abs(tU - bek) < Math.abs(tY - bek) ? tU : tY;
+  }
+  function sonVeriAyikla(root, ref) {
     const out = {};
+    if (ref == null) ref = root === document ? performance.timeOrigin : Date.now();
     const re = /Son veri[^(]*\((\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/i;
+    const reRel = /Son veri:?\s*(\d+)\s*(sn|dk|saat|g\S{1,3}n)\b/i;          // "4 dk önce", "2 saat önce", "1 gün önce"
     root.querySelectorAll('[title],[aria-label],[data-tippy-content],[data-title]').forEach(el => {
       const t = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('data-tippy-content') || el.getAttribute('data-title') || '';
       const m = re.exec(t); if (!m) return;
       const kap = el.closest('button,a,[class*="server"]') || el.parentElement; if (!kap) return;
       const k = /ATLAS\s*([3-6])/i.exec(kap.textContent || ''); if (!k) return;
-      out['ATLAS' + k[1]] = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();   // site saati = Türkiye saati
+      out['ATLAS' + k[1]] = svZamanSec(m, reRel.exec(t), ref);
     });
     return out;
   }
